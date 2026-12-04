@@ -6,7 +6,7 @@
   <p>Some clarification: my project is not at all related to my proposal. My mentor, William, made it clear before day 1 that I wasn't strictly bound to my proposal, and I decided I wanted to pursue other avenues.</p>
 </aside>
 
-<p>My main project, Tracing-Tree, was inspired by <a href="https://github.com/kanidm/kanidm/issues/453">🪵 The 🪵 Great 🪵 Log 🪵 Issue 🪵 #453</a>, which outlined the necessity to upgrade Kanidm's current logging framework to support configurable JSON logs and still maintain correlatability, meaning events _and_ their context within logs.</p>
+<p>My main project, Tracing-Tree, was inspired by <a href="https://github.com/kanidm/kanidm/issues/453">🪵 The 🪵 Great 🪵 Log 🪵 Issue 🪵 #453</a>, which outlined the necessity to upgrade Kanidm's current logging framework to support configurable JSON logs and still maintain correlatability, meaning events <i>and</i> their context within logs.</p>
 <p>I decided to take on this task, which consisted of research on:</p>
 <ol>
  <li>Existing logging frameworks.</li>
@@ -40,7 +40,7 @@
 
 <h2 id="moving-forward">Moving forward 🚀</h2>
 <p>The core functionality of using <code>tracing</code> within Kanidm is complete, and already merged to <code>master</code>. However, the full integration into the code base isn't quite complete yet, but the process is very straight forward.</p>
-<p>If you're looking to extend my work, great! The idea right now is to integrate my work alongside <code>AuditScope</code>, and once that's finished, eventually wipe <code>AuditScope</code>'s existance from the face of the Earth.</p>
+<p>If you're looking to extend my work, great! The idea right now is to integrate my work alongside <code>AuditScope</code>, and once that's finished, eventually wipe <code>AuditScope</code>'s existence from the face of the Earth.</p>
 <p>Here's the workflow for integrating my changes:</p>
 
 <h3 id="use-the-tracing-log-macros"><code>use</code> the <code>tracing</code> log macros</h3>
@@ -53,7 +53,7 @@ error!("Something went very wrong");
 <script type="text/plain" class="code" data-lang="rust">
 use tracing::error;
 </script>
-<p>This ensures that it's the <code>tracing</code> macro that gets invoked, and not <code>log</code>'s. I'm pretty sure theres a way to get around doing this so that <code>tracing</code> can pick up on <code>log</code> macros, but that's an area I haven't researched much.</p>
+<p>This ensures that it's the <code>tracing</code> macro that gets invoked, and not <code>log</code>'s. I'm pretty sure there's a way to get around doing this so that <code>tracing</code> can pick up on <code>log</code> macros, but that's an area I haven't researched much.</p>
 
 <h3 id="change-the-contextual-logging-macros">Change the contextual logging macros</h3>
 <p>Change <code>AuditScope</code>'s special logs (e.g. <code>lfilter_info</code>) to the <code>tracing-tree</code> macros (e.g. <code>filter_info</code>). All of my custom macros are included in <code>kanidmd::prelude</code>, so no need for manual imports. Note that my macros support fields of key-value pairs, so a log that may initially be:</p>
@@ -66,8 +66,8 @@ filter_error!(?e, "failed");
 </script>
 <p>Note that the <code>?</code> sigil means the value will use its <code>fmt::Debug</code> representation, and the <code>%</code> sigil corresponds to the <code>fmt::Display</code> representation. <code>tracing</code>'s documentation contains more formatting, but the macros essentially just wrap the <a href="https://docs.rs/tracing/0.1.26/tracing/index.html#using-the-macros"><code>event</code> macro</a>.</p>
 
-<h2 id="switch-the-auditscope-segment-macros-with-spanned">Switch the <code>AuditScope</code> segment macros with <code>spanned</code></h2>
-<p>This one is straightforward, but there's one important detail. <code>spanned</code> can take either a block or a closure, difference being that a block containing <code>return</code> or <code>?</code> can short-circuit the outer function, while a a closure will only exit the closure. For <code>spanned</code> calls that wrap an entire function, this doesn't matter, but this comes in handy when wrapping a small piece of logic that may intend to short-circuit its outer function.</p>
+<h3 id="switch-the-auditscope-segment-macros-with-spanned">Switch the <code>AuditScope</code> segment macros with <code>spanned</code></h3>
+<p>This one is straightforward, but there's one important detail. <code>spanned</code> can take either a block or a closure, difference being that a block containing <code>return</code> or <code>?</code> can short-circuit the outer function, while a closure will only exit the closure. For <code>spanned</code> calls that wrap an entire function, this doesn't matter, but this comes in handy when wrapping a small piece of logic that may intend to short-circuit its outer function.</p>
 <p>Note that the closure variant desugars to:</p>
 <script type="text/plain" class="code" data-lang="rust">
 trace_span!(/* args before closure here */).in_scope(/* closure here */);
@@ -82,7 +82,7 @@ trace_span!(/* args before closure here */).in_scope(/* closure here */);
 </script>
 <p>This means they can still accept key-value pairs just like <code>tracing</code>'s other built in macros. However, fields other than <code>uuid</code> are ignored. (You can change the source code for this if you have good reason for it).</p>
 
-<h2 id="instrument-async-functions">Instrument <code>async</code> functions</h2>
+<h3 id="instrument-async-functions">Instrument <code>async</code> functions</h3>
 <p><code>async</code> functions that wrap their body in one span must be <code>instrument</code>ed, since spans and <code>async</code> don't play very nicely. Here's an example from <code>kanidmd/src/lib/actors/v1_read.rs</code>:</p>
 <script type="text/plain" class="code" data-lang="rust">
 #[instrument(

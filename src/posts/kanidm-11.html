@@ -1,7 +1,7 @@
 <h1>Kanidm[11]</h1>
 <p class="muted">August 25, 2021</p>
 
-<h2 id="august-17">August 17</h2>
+<h2 id="august-16">August 16</h2>
 <p>Monday to-do list:</p>
 <ol>
   <li>Do code reviews.</li>
@@ -21,7 +21,7 @@
 <ol>
 
   <li>Find a way for the current thread to borrow and use the receiver of the global subscriber's sender. Unfortunately, this would require an <code>Arc&lt;Mutex&lt;UnboundReceiver&lt;_&gt;&gt;&gt;</code> which I'd really like to avoid.</li>
-  <li>Give the global subscriber a new sender for when have a fresh thread. This doesn't work because a) multiple threads? b) I only have immutable access to the global subscriber once set by using <code>downcast_ref</code>.</li>
+  <li>Give the global subscriber a new sender for when we have a fresh thread. This doesn't work because a) multiple threads? b) I only have immutable access to the global subscriber once set by using <code>downcast_ref</code>.</li>
   <li>Have a global formatter/processor to avoid the sender/receiver ever being dropped. I don't think you can have a <code>'static</code>  thread though, especially on a tokio runtime.</li>
   <li>Manually flush the threads like <code>AuditScope</code>. This also doesn't work because I can't mutably access the global subscriber.</li>
 </ol>
@@ -29,7 +29,7 @@
 <p>My main concern is whether a solution is necessary for this problem outside of a testing environment. Won't we only have to set a global subscriber once in practice?</p>
 </aside>
 
-<h2 id="august-18">August 18</h2>
+<h2 id="august-17">August 17</h2>
 <p>Tuesday to-do list:</p>
 <ol>
   <li>GSoC final evaluation.</li>
@@ -37,11 +37,11 @@
   <li>Make <code>tracing</code> work for test cases.</li>
   <li>Continue <code>tracing</code> integration.</li>
 </ol>
-<p>I intended to start of the day by doing the final evaluation, but it required compiling all my work into a blog post which I hadn't prepared at the time.</p>
+<p>I intended to start off the day by doing the final evaluation, but it required compiling all my work into a blog post which I hadn't prepared at the time.</p>
 <p>Moving onto GitHub comments, William implemented my changes, but not much else had changed. In the span of 15 minutes, I had already checked off half my to-do list!</p>
 <p>I switched to researching solutions for the tests issue I was facing, and came across <a href="https://crates.io/crates/test-env-log"><code>test-env-log</code></a>, a crate for automatically initializing a <code>tracing</code> subscriber in tests. I thought this was going to be great! However, looking into the source code revealed that it just set a <code>FmtSubscriber</code> to the global default within the proc macro, yielding the library unusable for Kanidm. I also found that it just ignores the error case, meaning it was no better than anything I could write by hand in five minutes.</p>
-<p>I came up with an amazing idea while I was brainstorming. The main issue I aimed to resolve was to keep the same processing thread throughout all the tests. Seemed... not feasible without hacky magic. My amazing idea? Give up. It wasn't gonna happen, and I needed a different approach. The easiest solution was to completely throw out the processing thread, and just let the current working thread do important stuff and also process logs. This was a good compromise because in tests, performance only matter in sections where we're tracing the execution of an event, and there's nothing important happening at the top level where the logs get processed.</p>
-<p>So now I had two scenarios: in tests, I wanted to process logs on the current thread, and in release, I wanted to process logs on a processing thread. I knew the functionality wouldn't need to be interchangable at runtime, so I wanted two different <code>Subscriber</code>'s: one for tests, one for release.</p>
+<p>I came up with an amazing idea while I was brainstorming. The main issue I aimed to resolve was to keep the same processing thread throughout all the tests. Seemed... not feasible without hacky magic. My amazing idea? Give up. It wasn't gonna happen, and I needed a different approach. The easiest solution was to completely throw out the processing thread, and just let the current working thread do important stuff and also process logs. This was a good compromise because in tests, performance only matters in sections where we're tracing the execution of an event, and there's nothing important happening at the top level where the logs get processed.</p>
+<p>So now I had two scenarios: in tests, I wanted to process logs on the current thread, and in release, I wanted to process logs on a processing thread. I knew the functionality wouldn't need to be interchangeable at runtime, so I wanted two different <code>Subscriber</code>s: one for tests, one for release.</p>
 <p>Why write two types that are almost identical except one part? It was time to abstract with generics! Everything up until the processing step would be the same for tests and release, so I decided to make a <code>Processor</code> trait to take care of the final step. It would be implemented by two types: <code>TestProcessor</code> and <code>ExportProcessor</code>. The <code>TestProcessor</code> would take unprocessed logs, and just process them in the current thread. The <code>ExportProcessor</code> would instead send the unprocessed logs through an <code>UnboundedSender&lt;_&gt;</code>. Their declarations ended up very clean and self-explanatory:</p>
 <script type="text/plain" class="code" data-lang="rust">
 pub trait Processor: 'static {
@@ -58,7 +58,7 @@ pub struct TestProcessor {}
 <p>Now that <code>TreeSubscriber</code> was configurable, I made two top-level functions: <code>tracing_tree::test_init</code> and <code>tracing_tree::main_init</code>:</p>
 <p><code>tracing_tree::test_init</code> attempts to set the global subscriber to one with a <code>TestProcessor</code>, and ignores failure. This meant it could be repeatedly called for each test to ensure that the global subscriber is initialized.</p>
 <p><code>tracing_tree::main_init</code> sets the global subscriber to use an <code>ExportProcessor</code>, and panics if it's already set. Additionally, it requires a tokio runtime to be active so it can automatically get the processor running in a new thread. Since it's only intended to be called under <code>#[tokio::main]</code> functions, this is essentially handled under the hood already.</p>
-<p>These two functions made it super easy for me to get all the test cases passing, since like how <code>env_logger</code> is setup, I just had to drop in a one-liner at the beginning of each test:</p>
+<p>These two functions made it super easy for me to get all the test cases passing, since like how <code>env_logger</code> is set up, I just had to drop in a one-liner at the beginning of each test:</p>
 <script type="text/plain" class="code" data-lang="rust">
 let _ = tracing_tree::test_init();
 </script>
@@ -84,21 +84,21 @@ let _ = tracing_tree::test_init();
   <li>Maybe do more <code>tracing</code> integration.</li>
 </ol>
 <p>Since my PR merging issues still weren't resolved, I decided to enjoy my second-to-last day doing some good 'ol cleanup in a new branch.</p>
-<p>One of the patterns that bothered me most throughout the code base was the use of <code>Iterator::fold</code>, particularly because they could almost always be replaced by a more idiomatic <code>all</code>, <code>any</code>, or <code>find_map</code>. So I spent a good chunk of the morning in a fresh branch changing these occurrances, and making sure all the tests still passed throughout the process. Although not particularly impactful, it was incredibly satisfying!</p>
+<p>One of the patterns that bothered me most throughout the code base was the use of <code>Iterator::fold</code>, particularly because they could almost always be replaced by a more idiomatic <code>all</code>, <code>any</code>, or <code>find_map</code>. So I spent a good chunk of the morning in a fresh branch changing these occurrences, and making sure all the tests still passed throughout the process. Although not particularly impactful, it was incredibly satisfying!</p>
 <p>Even after a bunch of that, there was still a pattern that really bothered me: "on error, log and then return the same error". The pattern looks like this:</p>
 <script type="text/plain" class="code" data-lang="rust">
 some_fn()
-.map_err(|e| {
+    .map_err(|e| {
         error!(?e, "an error occurred");
         e
     })
 </script>
-<p>That's like, 3 whole lines of code wasted! What if we could just infer that the same error is returned and only call the macro to both log _and_ pass down the error?</p>
-<p>This reminded me of a <a href="https://blog.m-ou.se/writing-python-inside-rust-4/#context-dependent-macro">blog post</a> that I read about on Tuesday, which allows you to to combine functionality like the <code>Default</code> trait with macros to make their return types context-dependent. Amazing!</p>
-<p>I decided to explore this in a new Rust project on my a local computer.</p>
+<p>That's like, 3 whole lines of code wasted! What if we could just infer that the same error is returned and only call the macro to both log <i>and</i> pass down the error?</p>
+<p>This reminded me of a <a href="https://blog.m-ou.se/writing-python-inside-rust-4/#context-dependent-macro">blog post</a> that I read about on Tuesday, which allows you to combine functionality like the <code>Default</code> trait with macros to make their return types context-dependent. Amazing!</p>
+<p>I decided to explore this in a new Rust project on my local computer.</p>
 <p>After a few hours of research, I discovered that this wasn't possible. I won't bother explaining the technique (that's in the blog post), but I will explain why it didn't work.</p>
-<p>The issue was that type-infering traits require their context to be expecting a concrete type, similar to how <code>Default::default</code> can only be placed where the expected type is known. However, <code>Iterator::map</code> expects an object that is <code>FnOnce(T) -> T</code>, which isn't a concrete type. Since many types (aka closures) can implement this, having a type-infering trait (wrapped in a macro) wouldn't work, because it wouldn't know what type to infer to.</p>
-<p>Furthermore, like <code>Default::default</code>, the trait needed a method that returned <code>Self</code>, except the type of a closure can't be known before compilation time. In fact, the only way to return an (unboxed) closure is with <code>impl Trait</code> (<code>Trait</code> being <code>Fn</code>, <code>FnMut</code>, or <code>FnOnce</code>). This made it impossible to have the return type be <code>Self</code>. I also couldn't put <code>impl Trait</code> as the return type for a trait method, as this wasn't a supported feature. I had the idea to not use Rust closures, but make my own "callable" type, but implementing <code>FnOnce</code> by hand required experimental featues which I wasn't willing to dabble in. I also considered <code>Box</code>ing the closures as trait objects, but that was more hassle than I figured the whole idea was worth.</p>
+<p>The issue was that type-inferring traits require their context to be expecting a concrete type, similar to how <code>Default::default</code> can only be placed where the expected type is known. However, <code>Iterator::map</code> expects an object that is <code>FnOnce(T) -&gt; T</code>, which isn't a concrete type. Since many types (aka closures) can implement this, having a type-inferring trait (wrapped in a macro) wouldn't work, because it wouldn't know what type to infer to.</p>
+<p>Furthermore, like <code>Default::default</code>, the trait needed a method that returned <code>Self</code>, except the type of a closure can't be known before compilation time. In fact, the only way to return an (unboxed) closure is with <code>impl Trait</code> (<code>Trait</code> being <code>Fn</code>, <code>FnMut</code>, or <code>FnOnce</code>). This made it impossible to have the return type be <code>Self</code>. I also couldn't put <code>impl Trait</code> as the return type for a trait method, as this wasn't a supported feature. I had the idea to not use Rust closures, but make my own "callable" type, but implementing <code>FnOnce</code> by hand required experimental features which I wasn't willing to dabble in. I also considered <code>Box</code>ing the closures as trait objects, but that was more hassle than I figured the whole idea was worth.</p>
 <p>Back to work though. I found another bug when running tests. It turns out that I changed the label of the field that contains the event tag number from <code>event_tag</code> to <code>event_tag_id</code>, and I'd forgotten to reflect that in the subscriber so the event tag wasn't being parsed properly. This was causing our custom event tags (like <code>filter.error</code>) to not be properly displayed, and instead showed up as a field like <code>event_tag: 10</code>. Finally, I found one last copy-paste error in adding a log, which I resolved. This probably will help avoid a <i>very</i> confused admin in the future :)</p>
 
 <h2 id="august-20">August 20</h2>
@@ -118,12 +118,12 @@ some_fn()
 <p>I <i>loved</i> working asynchronously. I loved the flexibility of working whenever, since it allowed me to organize my work around when I felt most productive. I was spot on with my prediction that async would help me be a more driven problem solver, because problems like I had on Tuesday were super common. I think this extra space really drove me to expand my growth mindset. I really embraced the idea that even if I'm still new, I'm perfectly capable of solving real world problems without needing to ask for help all the time. This is one aspect that I'm extremely proud of.</p>
 
 <h3 id="expand-rust-knowledge">Expand Rust knowledge</h3>
-<p>I came into the project thinking I was good at programming. And I was- in an isolated box. Contributing to Kanidm gave me so much experience with interfacing with large libraries. Not only did I pick up Rust techniques from <code>serde</code>, <code>tracing</code>, and <code>tide</code>, but I also became vastly better at understanding design decisions in complex, flexible libraries. I frequently hit roadblocks where I thought the design choices were poor, only to have an epipheny the next day and recognize the genius behind it.</p>
+<p>I came into the project thinking I was good at programming. And I was- in an isolated box. Contributing to Kanidm gave me so much experience with interfacing with large libraries. Not only did I pick up Rust techniques from <code>serde</code>, <code>tracing</code>, and <code>tide</code>, but I also became vastly better at understanding design decisions in complex, flexible libraries. I frequently hit roadblocks where I thought the design choices were poor, only to have an epiphany the next day and recognize the genius behind it.</p>
 
 <h3 id="becoming-a-better-open-source-contributor">Becoming a better open source contributor</h3>
-<p>One of my regrets is never fully attempting to understand exactly how Kanidm works / what it does. Although I asked a lot of clarifying questions through direct messsages and code reviews, I was never really able to put everything together.</p>
+<p>One of my regrets is never fully attempting to understand exactly how Kanidm works / what it does. Although I asked a lot of clarifying questions through direct messages and code reviews, I was never really able to put everything together.</p>
 <p>Speaking of code reviews, I think this is an area where I really shined. I really enjoy just <i>looking</i> at Rust code, and this obsession allowed me to perform really thorough reviews by finding pieces of logic to clean up, and suggesting functions to simplify procedures. One of the issues I still face is that sometimes I see things unrelated to the PR that I think should be changed, and this clutters the review. Not the worst thing, but a detraction nevertheless.</p>
 <p>Finally, I'm incredibly proud of the work that I did with creating a suitable interface for <code>tracing</code> and Kanidm. I know that my contribution will increase the code quality and reduce clutter in nearly every part of the project, and will probably be used for the foreseeable future. I was able to implement tons of feedback, allowing me to feel like my work mattered to the project and not for my own personal satisfaction.</p>
 
 <h3 id="conclusion">Conclusion</h3>
-<p>I'm incredibly proud of the work that I've done this summer, and grateful for the amazing mentorship I've received as well. Google Summer of Code has been such a priviledge, and I know it's helped me grow immensely as a developer and an open source contributor. Thanks for everything!</p>
+<p>I'm incredibly proud of the work that I've done this summer, and grateful for the amazing mentorship I've received as well. Google Summer of Code has been such a privilege, and I know it's helped me grow immensely as a developer and an open source contributor. Thanks for everything!</p>
