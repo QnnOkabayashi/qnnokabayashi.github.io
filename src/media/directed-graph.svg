@@ -1,0 +1,41 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 40 600 280" role="img" aria-labelledby="t d" xmlns:c2pa="http://c2pa.org/manifest">
+  <title id="t">Directed graph with a cycle</title>
+  <desc id="d">A directed graph with 6 vertices labeled A through F. A points to B, B points to C, C points to E, E points to D and F, and D points back to B. B, C, E, and D form a cycle.</desc>
+  <style>
+    svg { --fg: #4c4f69; --node: #e6e9ef; --accent: #8839ef; }
+    @media (prefers-color-scheme: dark) {
+      svg { --fg: #cdd6f4; --node: #313244; --accent: #cba6f7; }
+    }
+    text { font: 600 18px ui-sans-serif, system-ui, -apple-system, "Segoe UI", sans-serif; fill: var(--fg); text-anchor: middle; dominant-baseline: central; }
+    .node { fill: var(--node); stroke: var(--fg); stroke-width: 2; }
+    .node.in-cycle { stroke: var(--accent); }
+    .edge { stroke: var(--fg); stroke-width: 2; fill: none; }
+    .edge.in-cycle { stroke: var(--accent); }
+    .head { fill: var(--fg); }
+    .head.in-cycle { fill: var(--accent); }
+  </style>
+  <defs>
+    <marker id="arrow" viewBox="0 0 10 10" refX="10" refY="5" markerWidth="8" markerHeight="8" orient="auto">
+      <path class="head" d="M0 0 L10 5 L0 10 z"/>
+    </marker>
+    <marker id="arrow-cycle" viewBox="0 0 10 10" refX="10" refY="5" markerWidth="8" markerHeight="8" orient="auto">
+      <path class="head in-cycle" d="M0 0 L10 5 L0 10 z"/>
+    </marker>
+  </defs>
+
+  <!-- edges -->
+  <line class="edge" x1="84" y1="100" x2="176" y2="100" marker-end="url(#arrow)"/>
+  <line class="edge in-cycle" x1="224" y1="100" x2="376" y2="100" marker-end="url(#arrow-cycle)"/>
+  <line class="edge in-cycle" x1="400" y1="124" x2="400" y2="236" marker-end="url(#arrow-cycle)"/>
+  <line class="edge in-cycle" x1="376" y1="260" x2="224" y2="260" marker-end="url(#arrow-cycle)"/>
+  <line class="edge in-cycle" x1="200" y1="236" x2="200" y2="124" marker-end="url(#arrow-cycle)"/>
+  <line class="edge" x1="424" y1="260" x2="516" y2="260" marker-end="url(#arrow)"/>
+
+  <!-- vertices -->
+  <circle class="node" cx="60" cy="100" r="24"/><text x="60" y="100">A</text>
+  <circle class="node in-cycle" cx="200" cy="100" r="24"/><text x="200" y="100">B</text>
+  <circle class="node in-cycle" cx="400" cy="100" r="24"/><text x="400" y="100">C</text>
+  <circle class="node in-cycle" cx="200" cy="260" r="24"/><text x="200" y="260">D</text>
+  <circle class="node in-cycle" cx="400" cy="260" r="24"/><text x="400" y="260">E</text>
+  <circle class="node" cx="540" cy="260" r="24"/><text x="540" y="260">F</text>
+</svg>

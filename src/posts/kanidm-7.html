@@ -1,0 +1,183 @@
+<h1>Kanidm[7]</h1>
+<p class="muted">July 18, 2021</p>
+
+<h2 id="july-12">July 12</h2>
+<p>Monday TODO list:</p>
+<ol>
+  <li>Figure out why <code>on_close</code> isn't called.</li>
+  <li>Log span open/closing.</li>
+</ol>
+
+<p>I started off the morning digging into the source code for <code>Layered</code>, which provides the majority of the functionality behind my subscriber. I found that in the case where the inner subscriber fails to close, <code>on_close</code> isn't called. Furthermore, the <code>Registry</code> type (the underlying subscriber in my <code>Layered</code> type) only fails to close if there's more than one reference, according to its source code. However, all the references should be gone by the time the program successfully terminates. Was this not how <code>Rc</code> works to avoid memory leaks? So why was <code>on_close</code> never called throughout the entire duration of the program?</p>
+<p>My last resort was to go directly into the source code for <code>tracing</code> downloaded on my laptop, and attempt to manually find where everything when wrong with panic debugging directly in <code>Layered</code>'s <code>try_close</code> implementation. I made my changes, ran <code>cargo clean</code> for a fresh compile, and ran my tests again and... No panic. Huh? I tried the same thing but directly inside of <code>Registry</code>s <code>try_close</code> implementation, which was as low level as I could get, and still no panic. This indicated that I was misunderstanding when <code>try_close</code> should be called, because my code was never even attempting to close either of my spans.</p>
+<p>More searching uncovered the issue, which was completely my fault. In my subscriber type that wrapped a <code>Layered</code> object, I failed to realize there was a default implementation for <code>try_close</code> that ignores the hook, which I wasn't overriding. Fixing this was incredibly simple, and everything work afterwards.</p>
+<p>After I got <code>on_close</code> to work, I shifted gears towards inserting open/close logs with included timings.</p>
+<p>To start, I went to last weeks post and found where I linked the macro that <code>tracing-subscriber</code> used to create events. I inlined the macro in order to gain a better understanding for how it worked. One thing that was still bothering me was I didn't know how to make the main message get directed to <code>record_debug</code> instead of <code>record_str</code>, but more digging through the docs revealed that I needed to store the value as a <code>fields::Value</code> type, which <code>fmt::Arguments</code> implemented. I got curious and began looking through the source code for <code>fmt::Arguments</code> and came across something surprising. It had an internal struct in some part called <code>ArgumentV1</code>, and I immediately thought back to one of William's PRs where there was a type called <code>DbValueV1</code> (I think). At the time, I thought having a version suffix was just a William (or OpenSUSE) thing, but now I know that it's a pretty widespread practice (or fun coincedence). Neat!</p>
+<p>Emotional rollercoaster incoming:</p>
+<p>I took a short break, and realized: Why couldn't I just implement my own ZST types called <code>Begin</code> and <code>End</code> like the following:</p>
+<script type="text/plain" class="code" data-lang="rust">
+struct Begin;
+
+impl field::Value for Begin {
+    fn record(&self, key: &Field, visitor: &mut dyn Visit) {
+        visitor.record_debug(key, &"begin" as &dyn fmt::Debug)
+    }
+}
+</script>
+<p>I thought this was a great idea, but unfortunately <code>field::Value</code> required that an internal private trait, <code>crate::sealed::Sealed</code> was also implemented, essentially preventing me from doing this completely. As I was about to go into a rage about how annoying the authors were for stopping me from doing the most basic things for (seemingly) no reason, I decided to dig a little deeper, telling myself there must be a good reason for it.</p>
+<p>And in fact, there was. The library comes with a handy <code>DebugStruct</code> value which acts as a thin wrapping around an <code>fmt::Debug</code> type, and already implements <code>field::Value</code>. Perfect!</p>
+<p>...except it had no constructor implementation and its fields were private. Hello??</p>
+<p>It was only after 10 minutes of confusion that I decided to cmd+F through the source code for <code>DebugStruct</code> to see if it was returned by any functions, and found the top-level function, <code>fields::debug</code> that acted as a constructor for it. Of course I had to discover all of this by digging through the source code, because the docs only covered high level stuff. Lovely.</p>
+<p>The good news was that this resulted in less lines of code. Creating a variable that I could use as the value in an <code>Event</code>'s field-value pair was only three lines of code:</p>
+<script type="text/plain" class="code" data-lang="rust">
+#[derive(Debug)]
+struct Begin;
+let begin = field::debug(Begin);
+</script>
+<p>And it worked! Hooray!</p>
+<p>But I wasn't done there. A few hours later, I found there was an analogous <code>DisplayStruct</code> and <code>fields::display</code> function, allowing me to make my code even shorter:</p>
+<script type="text/plain" class="code" data-lang="rust">
+let begin = field::display("Begin");
+</script>
+<p>I also spent around an hour trying to find an idiomatic way to generate logs from within the <code>Layer</code> hooks, but I ended up just essentially copying what <code>tracing-subscriber</code> does internally with a macro.</p>
+
+<h2 id="july-13">July 13</h2>
+<p>Tuesday TODO list:</p>
+<ol>
+  <li>Make a <code>SubscriberBuilder</code> for my custom type.</li>
+  <li>Implement configuring JSON/Pretty, writer, and what span events to log.</li>
+</ol>
+<p>Implementing a builder for my subscriber seemed like a great idea at first, but I soon realized it was trivial because it had so few configurations, leading me to revert my short-lived changes.</p>
+<p>I also looked into the <code>AuditScope</code> type in <code>kanidmd</code> and implemented wrapper macros associated with each of the <code>LogTag</code> variants that it uses. Some examples are shown here:</p>
+<script type="text/plain" class="code" data-lang="rust">
+admin_error!("Something bad that's admin related");
+request_info!("Request ID: {}", 1111);
+</script>
+<p>I then shifted my focus towards adding the ability to log when a span idles over an <code>await</code> call, but I came across a frustrating setback: <code>tracing::instrument</code> enters and exits the scope on each <code>poll</code>, meaning that it can do this many times over an <code>await</code> call. This lead to logs being spammed with <code>[await]</code> traces.</p>
+<script type="text/plain" class="code" data-lang="log">
+Jul 07 22:26:32.728 TRACE second: tracing_tests::tests: [await] | time.idle=14875
+Jul 07 22:26:32.929 TRACE second: tracing_tests::tests: [await] | time.idle=200175500
+Jul 07 22:26:32.980 TRACE second: tracing_tests::tests: [await] | time.idle=51447000
+Jul 07 22:26:32.980 TRACE second: tracing_tests::tests: [await] | time.idle=12583
+Jul 07 22:26:33.181 TRACE second: tracing_tests::tests: [await] | time.idle=201165375
+Jul 07 22:26:33.230 TRACE second: tracing_tests::tests: [await] | time.idle=48163334
+</script>
+<p>If the <code>#[instrument]</code> macro were able to exit and enter just once over <code>await</code> calls, this would have worked great. Since I had no way to implicitly mark exactly the beginning and end of an <code>await</code>, I decided to scrap this idea.</p>
+<p>Then, I added some emojis to the log messages, because I saw that <code>AuditScope</code> was doing that and it looked cute.</p>
+<p>I also wondered: "would it be better if JSON logs were chronological and pretty logs were clumped into spans?" I didn't know the answer to that so I called it a day there.</p>
+
+<h2 id="july-14">July 14</h2>
+<p>Wednesday TODO list:</p>
+<ol>
+  <li>Change interal buffer to store logs in struct representations, instead of formatting when the event happens.</li>
+  <li>Start integrating within Kanidmd.</li>
+</ol>
+<p>I had sent my progress to William on Tuesday, and he was able to get back to me overnight with feedback. His main suggestion was to delay formatting until the root span ended, so that we could send the log information to another thread for analyzing and formatting. I was able to quickly implement this change to store log information in an internal struct representation, <code>MyEvent</code>. In addition to making my code more logical, I was able to remove the <code>MyBuffer</code> type by replacing it with <code>Vec&lt;MyEvent&gt;</code>.</p>
+<p>It did take me about an hour to rewrite the formatter using the vector of event structs representation. A positive though is that we only have to check the format type (JSON/Pretty) once, and then we know every event should be formatted like that.</p>
+<p>Furthermore, delaying formatting allowed me to clean up <code>MyLayer::log_event</code> quite a bit! Here's the original:</p>
+<script type="text/plain" class="code" data-lang="rust">
+fn log_event(&self, event: &Event, ctx: &Context<Registry>) {
+    let span = match ctx.event_span(event) {
+        Some(span) => span,
+        _ => return,
+    };
+
+    let mut extensions = span.extensions_mut();
+
+    let buf = extensions
+        .get_mut::<MyBuffer>()
+        .expect("Log buffer not found, this is a bug");
+
+    self.fmt
+        .format_event(buf, event, ctx)
+        .expect("Write failed");
+}
+</script>
+<p>And here's the updated:</p>
+<script type="text/plain" class="code" data-lang="rust">
+fn log_event(&self, event: &Event, ctx: &Context<Registry>) {
+    if let Some(span) = ctx.event_span(event) {
+        span.extensions_mut()
+            .get_mut::<Vec<MyEvent>>()
+            .expect("Log buffer not found, this is a bug")
+            .push(MyEvent::new(event, ctx));
+    }
+}
+</script>
+<p>The final step was to send the logs across threads for formatting, so my first stop to get ideas for how to accomplish this was in <code>AuditScope</code>. However, I instantly got sidetracked in the source code. I saw that it reserved space in the log buffer depending on the level of logs it was detecting, and decided to implement that too (in only six lines of code!)</p>
+<p>I also realized that in order to avoid hogging the <code>stderr</code> guard, we should format everything first to a <code>String</code> buffer, and then grab the <code>stderr</code> guard and dump that all at once so we hold the guard for the shortest amount of time possible. This took me about 15 minutes to implement.</p>
+<p>I also realized that I could easily calculate the exact amount of space the entire buffer with take up after formatting before doing any work. Implementing this took almost an hour, but I got it to calculate a tight upper bound for the length of the buffer! This was pretty pointless for short logs, but instances that create massive log batches will greatly benefit from this because there will be zero reallocations of massive string buffers. However, this was a huge pain in the butt because I felt like I was back to string formatting in C with all the <code>char</code> counting. :(</p>
+
+<h2 id="july-15">July 15</h2>
+<p>Thursday TODO list:</p>
+<ol>
+  <li>Apply suggestion to turn raw data into information that tells a story.</li>
+</ol>
+<p>Thursday started off with reviewing a round of feedback on <code>tracing-tests</code>. William gave me a lot of suggestions for how to improve my subscriber, and I began to feel like I was just creating an <code>AuditScope</code> clone. However, I think that <code>tracing</code> provides a lot of utilities that are still better, like that fact that it significantly reduces boilerplate code of having to explicitly pass a logging object around. We can just create one global subscriber at the very beginning, and then forget about it.</p>
+<p>Something that really stuck with me was the idea of transforming raw data into information that tells a story. It seemed so obvious in retrospect, but logs are meant to tell a story, and you can be a lot more creative and helpful than simply writing what happened.</p>
+<p>In order to structure the logs to tell a story, I decided to write out an example of what I hoped the logs would eventually look like. Here's what I came up with:</p>
+<script type="text/plain" class="code" data-lang="log">
+Jul 15 00:00:00.000 📍 TRACE    try_from_entry_ro [ 1ms | 28.209% / 100.000% ]
+Jul 15 00:00:00.000 📍 TRACE    ┕━ server::internal_search [ 895µs | 6.412% / 71.791% ]
+Jul 15 00:00:00.000 💬 INFO        ┝━ [request.info]: Some request info...
+Jul 15 00:00:00.000 📍 TRACE       ┕━ server::search [ 815µs | 0.538% / 65.379% ]
+Jul 15 00:00:00.000 📍 TRACE          ┝━ be::search [ 535µs | 0.836% / 42.931% ]
+Jul 15 00:00:00.000 📍 TRACE          │  ┝━ be::search -> filter2idl [ 268µs | 18.743% / 21.500% ]
+Jul 15 00:00:00.000 📍 TRACE          │  │  ┝━ be::idl_arc_sqlite::get_idl [ 27µs | 2.221% ]
+Jul 15 00:00:00.000 💬 INFO           │  │  │  ┕━ [filter.info]: Some filter info...
+Jul 15 00:00:00.000 📍 TRACE          │  │  ┕━ be::idl_arc_sqlite::get_idl [ 6µs | 0.536% ]
+Jul 15 00:00:00.000 🚨 ERROR          │  │     ┝━ [admin.error]: Oopsies, an admin error occurred :)
+Jul 15 00:00:00.000 🐛 DEBUG          │  │     ┕━ []: An untagged debug log
+Jul 15 00:00:00.000 📍 TRACE          │  ┕━ be::idl_arc_sqlite::get_identry [ 256µs | 20.595% ]
+Jul 15 00:00:00.000 🔐 CRITICAL       │     ┝━ [security.critical] A security critical log
+Jul 15 00:00:00.000 🔓 ACCESS         │     ┕━ [security.access] A security access log
+Jul 15 00:00:00.000 📍 TRACE          ┕━ server::search<filter_resolve> [ 273µs | 21.910% ]
+</script>
+<p>Everything about the design was very intentional. Timestamp and level are kept to the left to form a relatively one-dimensional column with basic information. The tree on the right has the spans and events.</p>
+<p>Spans start with the name, making it easy to follow the execution timeline, and are followed by relavant times. The first percentage is the percentage load of the root span that is happening directly in the span. Spans with child spans have another percentage, describing how much total work is happening while that span is open. This allows readers to easily determine if contents directly in a span are expensive, or if the span simply has expensive child spans.</p>
+<p>Events start with the full tag name, if they have one. This means that readers can look at the tree and know the type and severity without having to look back at the left column.</p>
+<p>I realized my old version was extremely one-dimensional and stagnant in comparison to the redesign, which felt alive and actually tells a story. I think the emojis also helped.</p>
+<p>I also made the executive decision to enable timing by default, because it made everything simpler. What if a parent span opts for timing, the child doesn't, and the grandchild does? That would be complicated, and frankly this wasn't worth my time to worry about.</p>
+
+<h2 id="july-16">July 16</h2>
+<p>Friday TODO list:</p>
+<ol>
+  <li>Write post-processing %load algorithm.</li>
+  <li>Implement fancy formatting.</li>
+</ol>
+<p>Spent the morning writing my post-processing algorithm. It essentially traverses a tree of events/spans, and transforms the spans in it to have information about their durations in relation to both the root and their children. I realized while working on it that I've definitely reached the point where, when I'm not fighting trait bounds and initially unintuitive library design choices, I've reached a nice harmony with the compiler. I'm never fighting the borrow checker or getting type errors anymore.</p>
+<p>Designing the algorithm was a relatively straightforward and unproblematic process, leaving very little to write about here. In my new implementation, I represented logs as an <code>enum</code> type, <code>MyLogs</code>, that could either be an event or a span containing a <code>Vec&lt;MyLogs&gt;</code>, making it a recursive type. I took more inspiration from <code>AuditScope</code> by creating my own <code>MyProcessedSpan</code> and <code>MyProcessedLogs</code> types that are returned from <code>MyLogs::process</code>. Since events didn't need processing, I left the <code>MyEvent</code> type unprocessed.</p>
+<p>After I finished that ("finished" - I didn't test it at all oops), I transitioned to working on the formatter. I actually anticipated that this would be a lot harder because I wanted my fancy tree diagrams, but I actually got it working on the first try!</p>
+<p>During my implementation of the formatter, I actually came across something really cool. I knew the <code>@</code> token existed in Rust, but I had no idea what it was for. A few days back, I saw it somewhere in a <code>match</code> expression. For some reason I got distracted and decided to look into it a little more, and found that it can be used to <code>match</code> onto a pattern while also binding it to a variable. Here's an example:</p>
+<script type="text/plain" class="code" data-lang="rust">
+let size = match Some(8) {
+    Some(x @ 0..5) => "small",
+    Some(x) if 5 <= x && x < 10 => "medium",
+    Some(x) => "large",
+    _ => panic!("no number),
+}
+</script>
+<p>This seems silly at first, because <code>if</code> guards already exist. However, I found a really great use for it in the formatter.</p>
+<p>In order to make the fancy indentation work, I created an <code>enum</code> called <code>Fill</code> containing variants for each way the whitespace in the tree can be filled in.</p>
+<script type="text/plain" class="code" data-lang="rust">
+enum Fill {
+    Void, // "   "
+    Line, // "│  "
+    Fork, // "┝━ "
+    Turn, // "┕━ "
+}
+</script>
+<p>The formatter maintains a vector of <code>Fill</code> variants to know what to draw before each log. When a span iterates through its children for formatting, it is either the last child or not the last child. We can tell if it's the last child of another span, because the vector will end in the <code>Turn</code> variant, indicating to the span to not extend that bar further downwards. Otherwise, it will end in the <code>Fork</code> variant, indicating to continue to bar down. It is the spans responibility to prepare the vector of <code>Fill</code>s for its children, meaning it has to change the last item accordingly.</p>
+<p>This turned out to be the perfect use case for <code>@</code>:</p>
+<script type="text/plain" class="code" data-lang="rust">
+match indent.last_mut() {
+    Some(f @ Turn) => *f = Void,
+    Some(f @ Fork) => *f = Line,
+    _ => {}
+}
+</script>
+<p>Since the <code>@</code> operator allows you to match <i>and</i> bind at the same time, it allowed my to <code>match</code> on <i>and</i> bind to a <code>&mut Fill</code> at the same time, allowing me to concisely express "if the last is a <code>Turn</code>, make it a <code>Void</code>, and if the last is a <code>Fork</code>, make it a <code>Line</code>."</p>
+<p>Testing this showed that everything surprisingly worked on the first try! I spent the rest of the day refactoring, and finally pushed changes to my little test repo.</p>
+
+<h2 id="weekly-reflections">Weekly Reflections</h2>
+<p>This week was amazing, both because I got to write <i>a lot</i> of code, and because I got to work with a lot of William's feedback. Although I wasn't unhappy in interface jail, it was definitely great feeling to return to my comfort zone of just writing my own thing without having to constantly refer to docs, and get to see real progress. I also know I grew a ton this week because each day, I felt like I knew so much better than the previous day. For example, I was initially happy to format all my logs the moment they occurred. The next day, I realized that was a terrible idea and implemented delayed formatting on a separate thread. A few days later, William helped me realize that simply delaying formatting was still not good enough, and that I should do a processing step to transform the logs from raw data into information that tells a story. This is the type of advice that I think really only comes from experienced mentors who have been around the block a couple times and have seen what works and what doesn't, as it never occurred to me (or the writers of <code>tracing</code>'s documentation) that raw logs aren't the most useful.</p>

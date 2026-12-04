@@ -1,0 +1,11 @@
+[package]
+name = "generate"
+version = "0.0.0"
+edition = "2024"
+
+[[bin]]
+name = "generate"
+path = "main.rs"
+
+[dependencies]
+syntect = { version = "5", default-features = false, features = ["default-syntaxes", "html", "regex-fancy"] }
