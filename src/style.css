@@ -1,4 +1,5 @@
 :root {
+  color-scheme: light dark;
   --bg: #fbfbf8;
   --fg: #1d1d1b;
   --muted: #6b6b66;
@@ -37,7 +38,7 @@ body {
   font: 1.125rem/1.65 Georgia, "Iowan Old Style", "Times New Roman", serif;
   max-width: 45rem;
   margin: 0 auto;
-  padding: 4rem 1.25rem;
+  padding: clamp(2rem, 6vw, 4rem) 1.25rem;
 }
 h1 { font-size: 1.5rem; line-height: 1.2; margin: 0 0 .25rem; }
 h2 { font-size: 1rem; font-weight: normal; color: var(--muted); margin: 2.5rem 0 .5rem; }
@@ -47,12 +48,11 @@ li { margin: .25rem 0; }
 a { color: var(--link); text-underline-offset: .2em; }
 a:focus-visible { outline: 2px solid var(--link); outline-offset: 2px; }
 img { max-width: 100%; height: auto; }
-/*pre { overflow-x: auto; font-size: .9rem; }*/
 .muted { color: var(--muted); }
 nav { margin-bottom: 2.5rem; }
 
 /* Articles */
-article h2 { font-size: 1.25rem; color: var(--fg); margin: 2rem 0 .5rem; }
+article h2 { font-size: 1.25rem; font-weight: bold; color: var(--fg); margin: 2rem 0 .5rem; }
 article h3 { font-size: 1.1rem; margin: 1.5rem 0 .5rem; }
 article h4 { font-size: 1rem; margin: 1.5rem 0 .5rem; }
 article ol, article ul { padding-left: 1.5rem; list-style: revert; }
@@ -112,5 +112,18 @@ aside {
   border-radius: 0 6px 6px 0;
 }
 aside p { margin: .5rem 0; }
+
+/* Figures */
+figure { margin: 1.5rem 0; text-align: center; }
+figcaption { color: var(--muted); font-size: .9rem; margin-top: .5rem; }
+
+/* Footnotes */
+sup { line-height: 0; font-size: .75em; }
+.footnotes {
+  margin-top: 3rem;
+  padding-top: 1rem;
+  border-top: 1px solid var(--code-bg);
+  font-size: .95rem;
+}
 
 a:hover { color: var(--link-hover); }
