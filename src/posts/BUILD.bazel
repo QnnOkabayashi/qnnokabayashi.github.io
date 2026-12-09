@@ -1,24 +1,43 @@
-load("//rules:blog.bzl", "html_post")
+load("//rules:blog.bzl", "md_post")
 
 package(default_visibility = ["//visibility:public"])
 
-html_post(
+md_post(
     name = "diplomat-borrowing",
-    src = "diplomat-borrowing.html",
+    src = "diplomat-borrowing.md",
+    title = "Safe borrowing across FFI with Diplomat",
+    date = "September 10, 2022",
     redirect_from = "Safe-borrowing-across-FFI-with-Diplomat",
 )
 
-html_post(
+md_post(
     name = "gsoc-2021",
-    src = "gsoc-2021.html",
+    src = "gsoc-2021.md",
+    title = "Google Summer of Code '21 Work Product",
+    date = "August 20, 2021",
     redirect_from = "Google-Summer-of-Code-21-Work-Product",
 )
 
 [
-    html_post(
+    md_post(
         name = "kanidm-{}".format(i),
-        src = "kanidm-{}.html".format(i),
+        src = "kanidm-{}.md".format(i),
+        title = "Kanidm[{}]".format(i),
+        date = date,
         redirect_from = "Kanidm-{}".format(i),
     )
-    for i in range(12)
+    for i, date in enumerate([
+        "June 4, 2021",
+        "June 4, 2021",
+        "June 11, 2021",
+        "June 18, 2021",
+        "June 25, 2021",
+        "July 3, 2021",
+        "July 10, 2021",
+        "July 18, 2021",
+        "July 26, 2021",
+        "August 7, 2021",
+        "August 17, 2021",
+        "August 25, 2021",
+    ])
 ]

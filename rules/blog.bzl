@@ -3,7 +3,7 @@ BlogWidgetInfo = provider(
 )
 
 BlogPostInfo = provider(
-    fields = ["slug", "html", "redirect_from", "widgets"],
+    fields = ["slug", "html", "title", "date", "redirect_from", "widgets"],
 )
 
 def _html_post_impl(ctx):
@@ -11,6 +11,7 @@ def _html_post_impl(ctx):
     out = ctx.actions.declare_file(slug + ".html")
 
     args = ctx.actions.args()
+    args.add("html")
     args.add(ctx.file._template)
     args.add(ctx.file.src)
     args.add(out)
@@ -28,6 +29,8 @@ def _html_post_impl(ctx):
         BlogPostInfo(
             slug = slug,
             html = out,
+            title = None,
+            date = None,
             redirect_from = ctx.attr.redirect_from or None,
             widgets = depset([d[BlogWidgetInfo] for d in ctx.attr.deps]),
         ),
@@ -37,6 +40,59 @@ html_post = rule(
     implementation = _html_post_impl,
     attrs = {
         "src": attr.label(allow_single_file = [".html"], mandatory = True),
+        "slug": attr.string(),
+        "redirect_from": attr.string(),
+        "deps": attr.label_list(providers = [BlogWidgetInfo]),
+        "_template": attr.label(
+            default = "//src:post.html",
+            allow_single_file = True,
+        ),
+        "_renderer": attr.label(
+            default = "//generate:render_post",
+            executable = True,
+            cfg = "exec",
+        ),
+    },
+)
+
+def _md_post_impl(ctx):
+    slug = ctx.attr.slug or ctx.label.name
+    out = ctx.actions.declare_file(slug + ".html")
+
+    args = ctx.actions.args()
+    args.add("md")
+    args.add(ctx.file._template)
+    args.add(ctx.file.src)
+    args.add(out)
+    args.add(ctx.attr.title)
+    args.add(ctx.attr.date)
+
+    ctx.actions.run(
+        executable = ctx.executable._renderer,
+        arguments = [args],
+        inputs = [ctx.file._template, ctx.file.src],
+        outputs = [out],
+        mnemonic = "RenderPost",
+    )
+
+    return [
+        DefaultInfo(files = depset([out])),
+        BlogPostInfo(
+            slug = slug,
+            html = out,
+            title = ctx.attr.title,
+            date = ctx.attr.date,
+            redirect_from = ctx.attr.redirect_from or None,
+            widgets = depset([d[BlogWidgetInfo] for d in ctx.attr.deps]),
+        ),
+    ]
+
+md_post = rule(
+    implementation = _md_post_impl,
+    attrs = {
+        "src": attr.label(allow_single_file = [".md"], mandatory = True),
+        "title": attr.string(mandatory = True),
+        "date": attr.string(mandatory = True),
         "slug": attr.string(),
         "redirect_from": attr.string(),
         "deps": attr.label_list(providers = [BlogWidgetInfo]),

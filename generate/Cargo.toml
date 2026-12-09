@@ -8,4 +8,5 @@ name = "generate"
 path = "main.rs"
 
 [dependencies]
+pulldown-cmark = { version = "0.13", default-features = false, features = ["html"] }
 syntect = { version = "5", default-features = false, features = ["default-syntaxes", "html", "regex-fancy"] }
