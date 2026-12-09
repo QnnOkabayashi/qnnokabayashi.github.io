@@ -7,12 +7,21 @@ rust_library(
     deps = ["@crates//:syntect"],
 )
 
+rust_library(
+    name = "slots",
+    srcs = ["slots.rs"],
+    edition = "2024",
+)
+
 rust_binary(
     name = "render_html",
     srcs = ["render_html.rs"],
     edition = "2024",
     visibility = ["//visibility:public"],
-    deps = [":highlight"],
+    deps = [
+        ":highlight",
+        ":slots",
+    ],
 )
 
 rust_binary(
@@ -22,6 +31,7 @@ rust_binary(
     visibility = ["//visibility:public"],
     deps = [
         ":highlight",
+        ":slots",
         "@crates//:pulldown-cmark",
     ],
 )

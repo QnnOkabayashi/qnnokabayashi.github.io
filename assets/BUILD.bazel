@@ -1,0 +1,11 @@
+load("//tools:blog.bzl", "svg_asset")
+
+package(default_visibility = ["//visibility:public"])
+
+svg_asset(
+    name = "directed_graph",
+    src = "directed-graph.svg",
+    alt = "A directed graph with 6 vertices labeled A through F. A points to B, B points to C, C points to E, E points to D and F, and D points back to B. It clearly shows that B, C, E, and D form a cycle.",
+    caption = "Graph representation of lifetimes and bounds",
+    width = 400,
+)

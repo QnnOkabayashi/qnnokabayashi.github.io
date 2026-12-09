@@ -1,4 +1,5 @@
 use highlight::{SyntaxSet, esc, highlight};
+use slots::Slots;
 use std::fmt::Write;
 use std::{fs, io};
 
@@ -128,7 +129,7 @@ fn transform_body<'a>(input: &'a str, ss: &SyntaxSet) -> (String, Vec<&'a str>) 
     (body, notes)
 }
 
-fn render_html(input: &str, template: &str, ss: &SyntaxSet) -> String {
+fn render_html(input: &str, template: &str, ss: &SyntaxSet, slots: &Slots) -> String {
     let title = input
         .split_once("<h1>")
         .and_then(|(_, r)| r.split_once("</h1>"))
@@ -147,9 +148,12 @@ fn render_html(input: &str, template: &str, ss: &SyntaxSet) -> String {
         body.push_str("</ol></section>");
     }
 
-    template
-        .replace("{{title}}", &esc(title))
-        .replace("{{body}}", body.trim_end())
+    let body = slots.apply_body(&body);
+    slots.apply_head(
+        template
+            .replace("{{title}}", &esc(title))
+            .replace("{{body}}", body.trim_end()),
+    )
 }
 
 fn main() -> io::Result<()> {
@@ -157,9 +161,10 @@ fn main() -> io::Result<()> {
     let template_path = args.next().expect("usage: render_html <template> <input> <output>");
     let input_path = args.next().expect("missing input path");
     let output_path = args.next().expect("missing output path");
+    let slots = Slots::parse_args(args);
 
     let template = fs::read_to_string(template_path)?;
     let input = fs::read_to_string(input_path)?;
     let ss = SyntaxSet::load_defaults_newlines();
-    fs::write(output_path, render_html(&input, &template, &ss))
+    fs::write(output_path, render_html(&input, &template, &ss, &slots))
 }

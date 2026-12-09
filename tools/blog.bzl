@@ -1,28 +1,84 @@
-BlogWidgetInfo = provider(
+BlogSlotInfo = provider(
     fields = ["name", "files", "head_html", "body_html"],
 )
 
 BlogPostInfo = provider(
-    fields = ["slug", "html", "title", "date", "redirect_from", "widgets"],
+    fields = ["slug", "html", "title", "date", "redirect_from", "slots"],
 )
 
 PostSectionInfo = provider(
     fields = ["title", "posts"],
 )
 
+def _esc_html(s):
+    return s.replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;").replace('"', "&quot;")
+
+def _svg_asset_impl(ctx):
+    name = ctx.label.name
+    src = ctx.file.src
+    width_attr = ' width="{}"'.format(ctx.attr.width) if ctx.attr.width else ""
+    img = '<img src="../assets/{name}/{file}" alt="{alt}"{width}/>'.format(
+        name = name,
+        file = src.basename,
+        alt = _esc_html(ctx.attr.alt),
+        width = width_attr,
+    )
+    lines = ["<figure>", "  " + img]
+    if ctx.attr.caption:
+        lines.append("  <figcaption>{}</figcaption>".format(_esc_html(ctx.attr.caption)))
+    lines.append("</figure>")
+
+    body_html = ctx.actions.declare_file(name + ".body.html")
+    ctx.actions.write(output = body_html, content = "\n".join(lines) + "\n")
+
+    return [
+        DefaultInfo(files = depset([src, body_html])),
+        BlogSlotInfo(
+            name = name,
+            files = depset([src]),
+            head_html = None,
+            body_html = body_html,
+        ),
+    ]
+
+svg_asset = rule(
+    implementation = _svg_asset_impl,
+    attrs = {
+        "src": attr.label(allow_single_file = [".svg"], mandatory = True),
+        "alt": attr.string(),
+        "caption": attr.string(),
+        "width": attr.int(),
+    },
+)
+
+def _add_slot_args(args, inputs, slots):
+    for slot in slots:
+        if slot.body_html:
+            inputs.append(slot.body_html)
+            args.add("--slot")
+            args.add("{}={}".format(slot.name, slot.body_html.path))
+        if slot.head_html:
+            inputs.append(slot.head_html)
+            args.add("--head")
+            args.add(slot.head_html)
+
 def _html_post_impl(ctx):
     slug = ctx.attr.slug or ctx.label.name
     out = ctx.actions.declare_file(slug + ".html")
+    slots = [d[BlogSlotInfo] for d in ctx.attr.deps]
 
     args = ctx.actions.args()
     args.add(ctx.file._template)
     args.add(ctx.file.src)
     args.add(out)
 
+    inputs = [ctx.file._template, ctx.file.src]
+    _add_slot_args(args, inputs, slots)
+
     ctx.actions.run(
         executable = ctx.executable._renderer,
         arguments = [args],
-        inputs = [ctx.file._template, ctx.file.src],
+        inputs = inputs,
         outputs = [out],
         mnemonic = "RenderPost",
     )
@@ -35,7 +91,7 @@ def _html_post_impl(ctx):
             title = ctx.attr.title or None,
             date = ctx.attr.date or None,
             redirect_from = ctx.attr.redirect_from or None,
-            widgets = depset([d[BlogWidgetInfo] for d in ctx.attr.deps]),
+            slots = depset(slots),
         ),
     ]
 
@@ -47,7 +103,7 @@ html_post = rule(
         "date": attr.string(),
         "slug": attr.string(),
         "redirect_from": attr.string(),
-        "deps": attr.label_list(providers = [BlogWidgetInfo]),
+        "deps": attr.label_list(providers = [BlogSlotInfo]),
         "_template": attr.label(
             default = "//site:post.html",
             allow_single_file = True,
@@ -63,6 +119,7 @@ html_post = rule(
 def _md_post_impl(ctx):
     slug = ctx.attr.slug or ctx.label.name
     out = ctx.actions.declare_file(slug + ".html")
+    slots = [d[BlogSlotInfo] for d in ctx.attr.deps]
 
     args = ctx.actions.args()
     args.add(ctx.file._template)
@@ -71,10 +128,13 @@ def _md_post_impl(ctx):
     args.add(ctx.attr.title)
     args.add(ctx.attr.date)
 
+    inputs = [ctx.file._template, ctx.file.src]
+    _add_slot_args(args, inputs, slots)
+
     ctx.actions.run(
         executable = ctx.executable._renderer,
         arguments = [args],
-        inputs = [ctx.file._template, ctx.file.src],
+        inputs = inputs,
         outputs = [out],
         mnemonic = "RenderPost",
     )
@@ -87,7 +147,7 @@ def _md_post_impl(ctx):
             title = ctx.attr.title,
             date = ctx.attr.date,
             redirect_from = ctx.attr.redirect_from or None,
-            widgets = depset([d[BlogWidgetInfo] for d in ctx.attr.deps]),
+            slots = depset(slots),
         ),
     ]
 
@@ -99,7 +159,7 @@ md_post = rule(
         "date": attr.string(mandatory = True),
         "slug": attr.string(),
         "redirect_from": attr.string(),
-        "deps": attr.label_list(providers = [BlogWidgetInfo]),
+        "deps": attr.label_list(providers = [BlogSlotInfo]),
         "_template": attr.label(
             default = "//site:post.html",
             allow_single_file = True,
@@ -129,9 +189,6 @@ post_section = rule(
         "posts": attr.label_list(providers = [BlogPostInfo]),
     },
 )
-
-def _esc_html(s):
-    return s.replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;")
 
 def _render_sections(sections):
     blocks = []
@@ -165,8 +222,6 @@ def _blog_site_impl(ctx):
     )
 
     inputs = [rendered_index, ctx.file.style]
-    media_files = ctx.files.media
-    inputs.extend(media_files)
 
     cmds = [
         "set -e",
@@ -180,16 +235,28 @@ def _blog_site_impl(ctx):
         inputs.append(ctx.file.favicon)
         cmds.append('cp "{}" "$OUT/{}"'.format(ctx.file.favicon.path, ctx.file.favicon.basename))
 
-    if media_files:
-        cmds.append('mkdir -p "$OUT/media"')
-        for m in media_files:
-            cmds.append('cp "{}" "$OUT/media/{}"'.format(m.path, m.basename))
-
+    seen_assets = {}
     for section in sections:
         for info in section.posts:
             inputs.append(info.html)
             filename = info.slug + ".html"
             cmds.append('cp "{}" "$OUT/posts/{}"'.format(info.html.path, filename))
+            for slot in info.slots.to_list():
+                for f in slot.files.to_list():
+                    dest = "assets/{}/{}".format(slot.name, f.basename)
+                    if dest in seen_assets:
+                        if seen_assets[dest] != f:
+                            fail("duplicate asset output path: " + dest)
+                    else:
+                        seen_assets[dest] = f
+                        inputs.append(f)
+                        cmds.append(
+                            'mkdir -p "$OUT/assets/{name}" && cp "{src}" "$OUT/{dest}"'.format(
+                                name = slot.name,
+                                src = f.path,
+                                dest = dest,
+                            ),
+                        )
             if info.redirect_from:
                 redir = ctx.actions.declare_file("redirects/{}/index.html".format(info.redirect_from))
                 ctx.actions.write(
@@ -225,7 +292,6 @@ blog_site = rule(
         "index": attr.label(allow_single_file = [".html"], mandatory = True),
         "style": attr.label(allow_single_file = [".css"], mandatory = True),
         "favicon": attr.label(allow_single_file = [".svg", ".ico", ".png"]),
-        "media": attr.label_list(allow_files = True),
         "sections": attr.label_list(providers = [PostSectionInfo], mandatory = True),
     },
 )

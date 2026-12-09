@@ -9,7 +9,6 @@ blog_site(
     name = "site",
     favicon = "favicon.svg",
     index = "index.html",
-    media = glob(["media/**"]),
     sections = [
         "//posts:writing",
         "//posts:internships",
