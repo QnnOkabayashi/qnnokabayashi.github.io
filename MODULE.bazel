@@ -15,9 +15,21 @@ use_repo(rust, "rust_toolchains")
 register_toolchains("@rust_toolchains//:all")
 
 crate = use_extension("@rules_rust//crate_universe:extensions.bzl", "crate")
-crate.from_cargo(
-    name = "crates",
-    cargo_lockfile = "//generate:Cargo.lock",
-    manifests = ["//generate:Cargo.toml"],
+crate.spec(
+    default_features = False,
+    features = ["html"],
+    package = "pulldown-cmark",
+    version = "0.13",
 )
+crate.spec(
+    default_features = False,
+    features = [
+        "default-syntaxes",
+        "html",
+        "regex-fancy",
+    ],
+    package = "syntect",
+    version = "5",
+)
+crate.from_specs(name = "crates")
 use_repo(crate, "crates")
