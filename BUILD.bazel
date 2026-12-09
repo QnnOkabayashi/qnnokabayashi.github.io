@@ -1,0 +1,13 @@
+load("//rules:blog.bzl", "blog_site")
+
+blog_site(
+    name = "site",
+    favicon = "//src:favicon.svg",
+    index = "//src:index.html",
+    media = ["//src:media"],
+    posts = [
+        "//src/posts:diplomat-borrowing",
+        "//src/posts:gsoc-2021",
+    ] + ["//src/posts:kanidm-{}".format(i) for i in range(12)],
+    style = "//src:style.css",
+)

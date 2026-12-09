@@ -1,5 +1,4 @@
 use std::fmt::Write;
-use std::path::Path;
 use std::{fs, io};
 use syntect::html::{ClassStyle, ClassedHTMLGenerator};
 use syntect::parsing::SyntaxSet;
@@ -173,82 +172,15 @@ fn render_post(input: &str, template: &str, ss: &SyntaxSet) -> String {
         .replace("{{body}}", body.trim_end())
 }
 
-fn write_redirect(out: &Path, from: &str, to: &str) -> io::Result<()> {
-    let dir = out.join(from);
-    fs::create_dir_all(&dir)?;
-    let html = format!(
-        r#"<!doctype html>
-<meta charset="utf-8">
-<link rel="canonical" href="/posts/{to}">
-<meta http-equiv="refresh" content="0; url=../posts/{to}">
-<a href="../posts/{to}">Redirecting…</a>
-"#
-    );
-    fs::write(dir.join("index.html"), html)
-}
-
-fn write_redirects(out: &Path) -> io::Result<()> {
-    write_redirect(
-        out,
-        "Safe-borrowing-across-FFI-with-Diplomat",
-        "diplomat-borrowing.html",
-    )?;
-    write_redirect(out, "Google-Summer-of-Code-21-Work-Product", "gsoc-2021.html")?;
-    for i in 0..=11 {
-        write_redirect(out, &format!("Kanidm-{i}"), &format!("kanidm-{i}.html"))?;
-    }
-    Ok(())
-}
-
-fn copy_dir(src: &Path, dst: &Path, skip: &[&str]) -> io::Result<()> {
-    fs::create_dir_all(dst)?;
-    for entry in fs::read_dir(src)? {
-        let entry = entry?;
-        let name = entry.file_name();
-        if name.as_encoded_bytes().starts_with(b".")
-            || skip.iter().any(|&s| name == s)
-        {
-            continue;
-        }
-        let src_path = entry.path();
-        let dst_path = dst.join(&name);
-        if entry.file_type()?.is_dir() {
-            copy_dir(&src_path, &dst_path, &[])?;
-        } else {
-            fs::copy(&src_path, &dst_path)?;
-        }
-    }
-    Ok(())
-}
-
 fn main() -> io::Result<()> {
-    let root = Path::new(env!("CARGO_MANIFEST_DIR")).parent().unwrap();
-    let src = root.join("src");
-    let out = root.join("out");
+    let mut args = std::env::args().skip(1);
+    let template_path = args.next().expect("usage: render_post <template> <input> <output>");
+    let input_path = args.next().expect("usage: render_post <template> <input> <output>");
+    let output_path = args.next().expect("usage: render_post <template> <input> <output>");
 
-    match fs::remove_dir_all(&out) {
-        Ok(()) => {}
-        Err(e) if e.kind() == io::ErrorKind::NotFound => {}
-        Err(e) => return Err(e),
-    }
-    copy_dir(&src, &out, &["posts", "post.html"])?;
-
-    let out_posts = out.join("posts");
-    fs::create_dir_all(&out_posts)?;
-
-    let template = fs::read_to_string(src.join("post.html"))?;
+    let template = fs::read_to_string(template_path)?;
+    let input = fs::read_to_string(input_path)?;
     let ss = SyntaxSet::load_defaults_newlines();
-    for entry in fs::read_dir(src.join("posts"))? {
-        let path = entry?.path();
-        if path.extension().and_then(|e| e.to_str()) != Some("html") {
-            continue;
-        }
-        let input = fs::read_to_string(&path)?;
-        let rendered = render_post(&input, &template, &ss);
-        fs::write(out_posts.join(path.file_name().unwrap()), rendered)?;
-    }
-
-    write_redirects(&out)?;
-
-    Ok(())
+    let rendered = render_post(&input, &template, &ss);
+    fs::write(output_path, rendered)
 }

@@ -1,0 +1,24 @@
+load("//rules:blog.bzl", "html_post")
+
+package(default_visibility = ["//visibility:public"])
+
+html_post(
+    name = "diplomat-borrowing",
+    src = "diplomat-borrowing.html",
+    redirect_from = "Safe-borrowing-across-FFI-with-Diplomat",
+)
+
+html_post(
+    name = "gsoc-2021",
+    src = "gsoc-2021.html",
+    redirect_from = "Google-Summer-of-Code-21-Work-Product",
+)
+
+[
+    html_post(
+        name = "kanidm-{}".format(i),
+        src = "kanidm-{}.html".format(i),
+        redirect_from = "Kanidm-{}".format(i),
+    )
+    for i in range(12)
+]

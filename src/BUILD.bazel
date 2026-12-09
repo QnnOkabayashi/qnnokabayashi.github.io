@@ -1,0 +1,15 @@
+exports_files(
+    [
+        "favicon.svg",
+        "index.html",
+        "post.html",
+        "style.css",
+    ],
+    visibility = ["//visibility:public"],
+)
+
+filegroup(
+    name = "media",
+    srcs = glob(["media/**"]),
+    visibility = ["//visibility:public"],
+)
