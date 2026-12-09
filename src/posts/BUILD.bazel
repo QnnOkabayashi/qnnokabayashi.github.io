@@ -1,4 +1,4 @@
-load("//rules:blog.bzl", "md_post", "post_section")
+load("//generate:blog.bzl", "md_post", "post_section")
 
 package(default_visibility = ["//visibility:public"])
 

@@ -1,4 +1,4 @@
-load("//rules:blog.bzl", "blog_site")
+load("//generate:blog.bzl", "blog_site")
 
 blog_site(
     name = "site",
