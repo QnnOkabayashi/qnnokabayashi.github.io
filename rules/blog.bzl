@@ -11,7 +11,6 @@ def _html_post_impl(ctx):
     out = ctx.actions.declare_file(slug + ".html")
 
     args = ctx.actions.args()
-    args.add("html")
     args.add(ctx.file._template)
     args.add(ctx.file.src)
     args.add(out)
@@ -48,7 +47,7 @@ html_post = rule(
             allow_single_file = True,
         ),
         "_renderer": attr.label(
-            default = "//generate:render_post",
+            default = "//generate:render_html",
             executable = True,
             cfg = "exec",
         ),
@@ -60,7 +59,6 @@ def _md_post_impl(ctx):
     out = ctx.actions.declare_file(slug + ".html")
 
     args = ctx.actions.args()
-    args.add("md")
     args.add(ctx.file._template)
     args.add(ctx.file.src)
     args.add(out)
@@ -101,7 +99,7 @@ md_post = rule(
             allow_single_file = True,
         ),
         "_renderer": attr.label(
-            default = "//generate:render_post",
+            default = "//generate:render_md",
             executable = True,
             cfg = "exec",
         ),

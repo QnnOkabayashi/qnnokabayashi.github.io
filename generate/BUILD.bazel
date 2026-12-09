@@ -1,12 +1,27 @@
-load("@rules_rust//rust:defs.bzl", "rust_binary")
+load("@rules_rust//rust:defs.bzl", "rust_binary", "rust_library")
+
+rust_library(
+    name = "highlight",
+    srcs = ["highlight.rs"],
+    edition = "2024",
+    deps = ["@crates//:syntect"],
+)
 
 rust_binary(
-    name = "render_post",
-    srcs = ["main.rs"],
+    name = "render_html",
+    srcs = ["render_html.rs"],
+    edition = "2024",
+    visibility = ["//visibility:public"],
+    deps = [":highlight"],
+)
+
+rust_binary(
+    name = "render_md",
+    srcs = ["render_md.rs"],
     edition = "2024",
     visibility = ["//visibility:public"],
     deps = [
+        ":highlight",
         "@crates//:pulldown-cmark",
-        "@crates//:syntect",
     ],
 )
