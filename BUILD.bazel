@@ -1,13 +1,13 @@
-load("//generate:blog.bzl", "blog_site")
+load("//tools:blog.bzl", "blog_site")
 
 blog_site(
-    name = "site",
-    favicon = "//src:favicon.svg",
-    index = "//src:index.html",
-    media = ["//src:media"],
+    name = "dist",
+    favicon = "//site:favicon.svg",
+    index = "//site:index.html",
+    media = ["//site:media"],
     sections = [
-        "//src/posts:writing",
-        "//src/posts:internships",
+        "//posts:writing",
+        "//posts:internships",
     ],
-    style = "//src:style.css",
+    style = "//site:style.css",
 )

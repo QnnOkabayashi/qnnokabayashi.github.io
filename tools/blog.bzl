@@ -49,11 +49,11 @@ html_post = rule(
         "redirect_from": attr.string(),
         "deps": attr.label_list(providers = [BlogWidgetInfo]),
         "_template": attr.label(
-            default = "//src:post.html",
+            default = "//site:post.html",
             allow_single_file = True,
         ),
         "_renderer": attr.label(
-            default = "//generate:render_html",
+            default = "//tools:render_html",
             executable = True,
             cfg = "exec",
         ),
@@ -101,11 +101,11 @@ md_post = rule(
         "redirect_from": attr.string(),
         "deps": attr.label_list(providers = [BlogWidgetInfo]),
         "_template": attr.label(
-            default = "//src:post.html",
+            default = "//site:post.html",
             allow_single_file = True,
         ),
         "_renderer": attr.label(
-            default = "//generate:render_md",
+            default = "//tools:render_md",
             executable = True,
             cfg = "exec",
         ),
