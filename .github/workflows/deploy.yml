@@ -25,8 +25,8 @@ jobs:
           disk-cache: ${{ github.workflow }}
           repository-cache: true
       - run: |
-          bazel build //:dist
-          cp -rL bazel-bin/dist _site
+          bazel build //site
+          cp -rL bazel-bin/site/site _site
           chmod -R u+w _site
       - uses: actions/upload-pages-artifact@v3
         with:

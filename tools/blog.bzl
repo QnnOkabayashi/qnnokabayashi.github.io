@@ -157,7 +157,7 @@ def _blog_site_impl(ctx):
     out_dir = ctx.actions.declare_directory(ctx.label.name)
     sections = [s[PostSectionInfo] for s in ctx.attr.sections]
 
-    rendered_index = ctx.actions.declare_file("index.html")
+    rendered_index = ctx.actions.declare_file(ctx.label.name + "_index.html")
     ctx.actions.expand_template(
         template = ctx.file.index,
         output = rendered_index,
