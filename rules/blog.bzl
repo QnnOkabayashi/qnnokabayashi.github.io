@@ -6,6 +6,10 @@ BlogPostInfo = provider(
     fields = ["slug", "html", "title", "date", "redirect_from", "widgets"],
 )
 
+PostSectionInfo = provider(
+    fields = ["title", "posts"],
+)
+
 def _html_post_impl(ctx):
     slug = ctx.attr.slug or ctx.label.name
     out = ctx.actions.declare_file(slug + ".html")
@@ -28,8 +32,8 @@ def _html_post_impl(ctx):
         BlogPostInfo(
             slug = slug,
             html = out,
-            title = None,
-            date = None,
+            title = ctx.attr.title or None,
+            date = ctx.attr.date or None,
             redirect_from = ctx.attr.redirect_from or None,
             widgets = depset([d[BlogWidgetInfo] for d in ctx.attr.deps]),
         ),
@@ -39,6 +43,8 @@ html_post = rule(
     implementation = _html_post_impl,
     attrs = {
         "src": attr.label(allow_single_file = [".html"], mandatory = True),
+        "title": attr.string(),
+        "date": attr.string(),
         "slug": attr.string(),
         "redirect_from": attr.string(),
         "deps": attr.label_list(providers = [BlogWidgetInfo]),
@@ -106,9 +112,59 @@ md_post = rule(
     },
 )
 
+def _post_section_impl(ctx):
+    posts = [p[BlogPostInfo] for p in ctx.attr.posts]
+    return [
+        DefaultInfo(files = depset([p.html for p in posts])),
+        PostSectionInfo(
+            title = ctx.attr.title,
+            posts = posts,
+        ),
+    ]
+
+post_section = rule(
+    implementation = _post_section_impl,
+    attrs = {
+        "title": attr.string(mandatory = True),
+        "posts": attr.label_list(providers = [BlogPostInfo]),
+    },
+)
+
+def _esc_html(s):
+    return s.replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;")
+
+def _render_sections(sections):
+    blocks = []
+    for section in sections:
+        heading = "    <h2>{}</h2>".format(_esc_html(section.title))
+        if not section.posts:
+            blocks.append(heading + "\n    <p>There's nothing here yet.</p>")
+        else:
+            items = []
+            for p in section.posts:
+                year_html = ' <span class="muted">{}</span>'.format(p.date.split(" ")[-1]) if p.date else ""
+                items.append(
+                    '      <li><a href="posts/{slug}.html">{title}</a>{year}</li>'.format(
+                        slug = p.slug,
+                        title = _esc_html(p.title or p.slug),
+                        year = year_html,
+                    ),
+                )
+            blocks.append(heading + "\n    <ul>\n" + "\n".join(items) + "\n    </ul>")
+    return "\n\n".join(blocks)
+
 def _blog_site_impl(ctx):
     out_dir = ctx.actions.declare_directory(ctx.label.name)
-    inputs = [ctx.file.index, ctx.file.style]
+    sections = [s[PostSectionInfo] for s in ctx.attr.sections]
+
+    rendered_index = ctx.actions.declare_file("index.html")
+    ctx.actions.expand_template(
+        template = ctx.file.index,
+        output = rendered_index,
+        substitutions = {"{{sections}}": _render_sections(sections)},
+    )
+
+    inputs = [rendered_index, ctx.file.style]
     media_files = ctx.files.media
     inputs.extend(media_files)
 
@@ -116,7 +172,7 @@ def _blog_site_impl(ctx):
         "set -e",
         'OUT="{}"'.format(out_dir.path),
         'mkdir -p "$OUT/posts"',
-        'cp "{}" "$OUT/index.html"'.format(ctx.file.index.path),
+        'cp "{}" "$OUT/index.html"'.format(rendered_index.path),
         'cp "{}" "$OUT/style.css"'.format(ctx.file.style.path),
     ]
 
@@ -129,30 +185,30 @@ def _blog_site_impl(ctx):
         for m in media_files:
             cmds.append('cp "{}" "$OUT/media/{}"'.format(m.path, m.basename))
 
-    for p in ctx.attr.posts:
-        info = p[BlogPostInfo]
-        inputs.append(info.html)
-        filename = info.slug + ".html"
-        cmds.append('cp "{}" "$OUT/posts/{}"'.format(info.html.path, filename))
-        if info.redirect_from:
-            redir = ctx.actions.declare_file("redirects/{}/index.html".format(info.redirect_from))
-            ctx.actions.write(
-                output = redir,
-                content = (
-                    "<!doctype html>\n"
-                    + '<meta charset="utf-8">\n'
-                    + '<link rel="canonical" href="/posts/{}">\n'.format(filename)
-                    + '<meta http-equiv="refresh" content="0; url=../posts/{}">\n'.format(filename)
-                    + '<a href="../posts/{}">Redirecting…</a>\n'.format(filename)
-                ),
-            )
-            inputs.append(redir)
-            cmds.append(
-                'mkdir -p "$OUT/{r}" && cp "{src}" "$OUT/{r}/index.html"'.format(
-                    r = info.redirect_from,
-                    src = redir.path,
-                ),
-            )
+    for section in sections:
+        for info in section.posts:
+            inputs.append(info.html)
+            filename = info.slug + ".html"
+            cmds.append('cp "{}" "$OUT/posts/{}"'.format(info.html.path, filename))
+            if info.redirect_from:
+                redir = ctx.actions.declare_file("redirects/{}/index.html".format(info.redirect_from))
+                ctx.actions.write(
+                    output = redir,
+                    content = (
+                        "<!doctype html>\n"
+                        + '<meta charset="utf-8">\n'
+                        + '<link rel="canonical" href="/posts/{}">\n'.format(filename)
+                        + '<meta http-equiv="refresh" content="0; url=../posts/{}">\n'.format(filename)
+                        + '<a href="../posts/{}">Redirecting…</a>\n'.format(filename)
+                    ),
+                )
+                inputs.append(redir)
+                cmds.append(
+                    'mkdir -p "$OUT/{r}" && cp "{src}" "$OUT/{r}/index.html"'.format(
+                        r = info.redirect_from,
+                        src = redir.path,
+                    ),
+                )
 
     ctx.actions.run_shell(
         inputs = inputs,
@@ -170,6 +226,6 @@ blog_site = rule(
         "style": attr.label(allow_single_file = [".css"], mandatory = True),
         "favicon": attr.label(allow_single_file = [".svg", ".ico", ".png"]),
         "media": attr.label_list(allow_files = True),
-        "posts": attr.label_list(providers = [BlogPostInfo], mandatory = True),
+        "sections": attr.label_list(providers = [PostSectionInfo], mandatory = True),
     },
 )

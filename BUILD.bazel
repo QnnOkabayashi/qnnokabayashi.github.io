@@ -5,9 +5,9 @@ blog_site(
     favicon = "//src:favicon.svg",
     index = "//src:index.html",
     media = ["//src:media"],
-    posts = [
-        "//src/posts:diplomat-borrowing",
-        "//src/posts:gsoc-2021",
-    ] + ["//src/posts:kanidm-{}".format(i) for i in range(12)],
+    sections = [
+        "//src/posts:writing",
+        "//src/posts:internships",
+    ],
     style = "//src:style.css",
 )

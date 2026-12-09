@@ -1,6 +1,21 @@
-load("//rules:blog.bzl", "md_post")
+load("//rules:blog.bzl", "md_post", "post_section")
 
 package(default_visibility = ["//visibility:public"])
+
+post_section(
+    name = "writing",
+    title = "Writing",
+    posts = [],
+)
+
+post_section(
+    name = "internships",
+    title = "Internships",
+    posts = [
+        ":diplomat-borrowing",
+        ":gsoc-2021",
+    ] + [":kanidm-{}".format(i) for i in reversed(range(12))],
+)
 
 md_post(
     name = "diplomat-borrowing",
