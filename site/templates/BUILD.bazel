@@ -1,0 +1,47 @@
+load("//tools:rules.bzl", "template")
+
+package(default_visibility = ["//visibility:public"])
+
+template(
+    name = "index",
+    src = "index.html",
+    params = ["sections"],
+    deps = [
+        "//site:favicon",
+        "//site:style",
+    ],
+)
+
+template(
+    name = "post",
+    src = "post.html",
+    params = ["title", "date", "head", "body"],
+    deps = [
+        "//site:favicon",
+        "//site:style",
+    ],
+)
+
+template(
+    name = "section",
+    src = "section.html",
+    params = ["title", "body"],
+)
+
+template(
+    name = "post_list",
+    src = "post_list.html",
+    params = ["item"],
+)
+
+template(
+    name = "post_item",
+    src = "post_item.html",
+    params = ["slug", "title", "year"],
+)
+
+template(
+    name = "redirect",
+    src = "redirect.html",
+    params = ["file"],
+)

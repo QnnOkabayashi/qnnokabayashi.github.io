@@ -1,4 +1,4 @@
-load("//tools:blog.bzl", "svg_asset")
+load("//tools:rules.bzl", "svg_asset")
 
 package(default_visibility = ["//visibility:public"])
 

@@ -1,4 +1,4 @@
-load("//tools:blog.bzl", "md_post", "post_section")
+load("//site:blog.bzl", "md_post", "post_section")
 
 package(default_visibility = ["//visibility:public"])
 
@@ -23,7 +23,7 @@ md_post(
     title = "Safe borrowing across FFI with Diplomat",
     date = "September 10, 2022",
     redirect_from = "Safe-borrowing-across-FFI-with-Diplomat",
-    deps = ["//assets:directed_graph"],
+    args = {"directed_graph": "//assets:directed_graph"},
 )
 
 md_post(

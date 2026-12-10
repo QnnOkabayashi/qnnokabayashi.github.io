@@ -162,7 +162,7 @@ Ah. It's a directed graph problem.
 
 If you think of lifetimes as vertices and bounds as edges pointing from longer to shorter lifetimes, then determining possible coercions becomes a simple reachability problem. The diagram below shows the exaggerated example as a directed graph:
 
-<slot name="directed_graph"></slot>
+{{directed_graph}}
 
 With this model, we can easily generalize the definition of what it means for some lifetime A to be able to coerce into some lifetime B. That is, lifetime A can coerce into lifetime B if and only if there exists a path from A to B on the directed graph of lifetimes and bounds. In practice, this also means that all lifetimes in a cycle are all the same lifetime.
 

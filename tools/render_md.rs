@@ -1,6 +1,5 @@
-use highlight::{SyntaxSet, esc, highlight};
+use highlight::{SyntaxSet, highlight};
 use pulldown_cmark::{CodeBlockKind, Event, HeadingLevel, Options, Parser, Tag, TagEnd, html};
-use slots::Slots;
 use std::collections::HashMap;
 use std::fmt::Write;
 use std::{fs, io};
@@ -40,14 +39,7 @@ fn strip_single_paragraph<'s, 'a>(events: &'s [Event<'a>]) -> &'s [Event<'a>] {
     }
 }
 
-fn render_markdown(
-    input: &str,
-    title: &str,
-    date: &str,
-    template: &str,
-    ss: &SyntaxSet,
-    slots: &Slots,
-) -> String {
+fn render_markdown(input: &str, ss: &SyntaxSet) -> String {
     let options = Options::ENABLE_FOOTNOTES
         | Options::ENABLE_HEADING_ATTRIBUTES
         | Options::ENABLE_STRIKETHROUGH
@@ -149,7 +141,7 @@ fn render_markdown(
         }
     }
 
-    let mut body = format!("<h1>{}</h1>\n<p class=\"muted\">{}</p>\n\n", esc(title), esc(date));
+    let mut body = String::new();
     html::push_html(&mut body, transformed.into_iter());
 
     if !note_order.is_empty() {
@@ -168,27 +160,17 @@ fn render_markdown(
         body.push_str("</ol></section>");
     }
 
-    let body = slots.apply_body(&body);
-    slots.apply_head(
-        template
-            .replace("{{title}}", &esc(title))
-            .replace("{{body}}", body.trim_end()),
-    )
+    body
 }
 
 fn main() -> io::Result<()> {
     let mut args = std::env::args().skip(1);
-    let template_path = args
+    let input_path = args
         .next()
-        .expect("usage: render_md <template> <input> <output> <title> <date>");
-    let input_path = args.next().expect("missing input path");
+        .expect("usage: render_md <input> <output>");
     let output_path = args.next().expect("missing output path");
-    let title = args.next().expect("missing title");
-    let date = args.next().expect("missing date");
-    let slots = Slots::parse_args(args);
 
-    let template = fs::read_to_string(template_path)?;
     let input = fs::read_to_string(input_path)?;
     let ss = SyntaxSet::load_defaults_newlines();
-    fs::write(output_path, render_markdown(&input, &title, &date, &template, &ss, &slots))
+    fs::write(output_path, render_markdown(&input, &ss))
 }

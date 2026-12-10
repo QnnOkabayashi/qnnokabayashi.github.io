@@ -2,7 +2,7 @@ use syntect::html::{ClassStyle, ClassedHTMLGenerator};
 pub use syntect::parsing::SyntaxSet;
 use syntect::util::LinesWithEndings;
 
-pub fn esc(s: &str) -> String {
+fn esc(s: &str) -> String {
     s.replace('&', "&amp;")
         .replace('<', "&lt;")
         .replace('>', "&gt;")

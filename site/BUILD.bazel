@@ -1,17 +1,30 @@
-load("//tools:blog.bzl", "blog_site")
+load("//tools:rules.bzl", "blog_site", "expand_template", "static_asset")
 
-exports_files(
-    ["post.html"],
-    visibility = ["//visibility:public"],
+package(default_visibility = ["//visibility:public"])
+
+static_asset(
+    name = "favicon",
+    src = "favicon.svg",
+)
+
+static_asset(
+    name = "style",
+    src = "style.css",
+)
+
+expand_template(
+    name = "index",
+    template = "//site/templates:index",
+    out = "index.html",
+    args = {
+        "sections": [
+            "//posts:writing",
+            "//posts:internships",
+        ],
+    },
 )
 
 blog_site(
     name = "site",
-    favicon = "favicon.svg",
-    index = "index.html",
-    sections = [
-        "//posts:writing",
-        "//posts:internships",
-    ],
-    style = "style.css",
+    deps = [":index"],
 )

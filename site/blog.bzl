@@ -1,0 +1,93 @@
+load("//tools:rules.bzl", "expand_template", "literal_string", "markdown", "template")
+
+def blog_post(
+        name,
+        body,
+        title,
+        date = "",
+        slug = "",
+        redirect_from = "",
+        template = "//site/templates:post",
+        **kwargs):
+    post_slug = slug or name
+    filename = post_slug + ".html"
+    year = date.split(" ")[-1] if date else ""
+
+    expand_template(
+        name = name + "_page",
+        template = template,
+        out = "posts/" + filename,
+        args = {
+            "body": body,
+            "title": literal_string(title),
+            "date": literal_string(date),
+        },
+    )
+
+    data = [":" + name + "_page"]
+    if redirect_from:
+        expand_template(
+            name = name + "_redirect",
+            template = "//site/templates:redirect",
+            out = redirect_from + "/index.html",
+            args = {"file": literal_string(filename)},
+        )
+        data.append(":" + name + "_redirect")
+
+    expand_template(
+        name = name,
+        template = "//site/templates:post_item",
+        data = data,
+        args = {
+            "slug": literal_string(post_slug),
+            "title": literal_string(title),
+            "year": literal_string(year),
+        },
+        **kwargs
+    )
+
+def md_post(name, src, title, date, slug = "", redirect_from = "", args = {}, **kwargs):
+    body_src = src
+    if args:
+        template(
+            name = name + "_md_template",
+            src = src,
+            params = list(args.keys()),
+        )
+        expand_template(
+            name = name + "_md",
+            template = ":" + name + "_md_template",
+            args = args,
+        )
+        body_src = ":" + name + "_md"
+
+    markdown(
+        name = name + "_body",
+        src = body_src,
+    )
+    blog_post(
+        name = name,
+        body = ":" + name + "_body",
+        title = title,
+        date = date,
+        slug = slug,
+        redirect_from = redirect_from,
+        **kwargs
+    )
+
+def post_section(name, title, posts = [], **kwargs):
+    if posts:
+        expand_template(
+            name = name + "_list",
+            template = "//site/templates:post_list",
+            args = {"item": posts},
+        )
+    expand_template(
+        name = name,
+        template = "//site/templates:section",
+        args = {
+            "title": literal_string(title),
+            "body": ":" + name + "_list" if posts else literal_string(""),
+        },
+        **kwargs
+    )
