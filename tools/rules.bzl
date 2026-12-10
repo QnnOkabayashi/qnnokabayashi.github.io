@@ -1,13 +1,24 @@
 SiteFilesInfo = provider(
-    fields = ["files"],
+    doc = "Transitive files staged into the final site output directory.",
+    fields = {
+        "files": "depset of struct(dest = str, file = File) entries.",
+    },
 )
 
-BlogSlotInfo = provider(
-    fields = ["head_htmls", "body_html"],
+FragmentInfo = provider(
+    doc = "Renderable fragment produced by a template expansion, Markdown compile, or asset.",
+    fields = {
+        "head_htmls": "depset of HTML fragment Files to inject into a page's {{head}} slot.",
+        "body_html": "File containing this target's rendered body HTML.",
+    },
 )
 
 TemplateInfo = provider(
-    fields = ["src", "params"],
+    doc = "Metadata for an unexpanded template file.",
+    fields = {
+        "src": "Source template File containing {{param}} placeholders.",
+        "params": "List of expected parameter names validated at analysis time.",
+    },
 )
 
 def _esc_html(s):
@@ -22,9 +33,16 @@ def _static_asset_impl(ctx):
 
 static_asset = rule(
     implementation = _static_asset_impl,
+    doc = "Declares a static file staged into the built site directory.",
     attrs = {
-        "src": attr.label(allow_single_file = True, mandatory = True),
-        "dest": attr.string(),
+        "src": attr.label(
+            allow_single_file = True,
+            mandatory = True,
+            doc = "Source file to stage.",
+        ),
+        "dest": attr.string(
+            doc = "Destination path relative to the site root. Defaults to src's basename.",
+        ),
     },
 )
 
@@ -42,10 +60,20 @@ def _template_impl(ctx):
 
 template = rule(
     implementation = _template_impl,
+    doc = "Declares a parameterized template file and the static assets it references.",
     attrs = {
-        "src": attr.label(allow_single_file = True, mandatory = True),
-        "params": attr.string_list(),
-        "deps": attr.label_list(providers = [SiteFilesInfo]),
+        "src": attr.label(
+            allow_single_file = True,
+            mandatory = True,
+            doc = "Template source file containing {{param}} placeholders.",
+        ),
+        "params": attr.string_list(
+            doc = "Parameter names required when expanding this template (head is auto-populated if listed).",
+        ),
+        "deps": attr.label_list(
+            providers = [SiteFilesInfo],
+            doc = "Targets whose SiteFilesInfo files must be staged whenever this template is used.",
+        ),
     },
 )
 
@@ -69,7 +97,7 @@ def _svg_asset_impl(ctx):
 
     return [
         DefaultInfo(files = depset([src, body_html])),
-        BlogSlotInfo(
+        FragmentInfo(
             head_htmls = depset(),
             body_html = body_html,
         ),
@@ -82,15 +110,21 @@ def _svg_asset_impl(ctx):
 
 svg_asset = rule(
     implementation = _svg_asset_impl,
+    doc = "Wraps an SVG image in a <figure> fragment and stages it under /assets/<name>/.",
     attrs = {
-        "src": attr.label(allow_single_file = [".svg"], mandatory = True),
-        "alt": attr.string(),
-        "caption": attr.string(),
-        "width": attr.int(),
+        "src": attr.label(
+            allow_single_file = [".svg"],
+            mandatory = True,
+            doc = "SVG file to stage.",
+        ),
+        "alt": attr.string(doc = "Alt text for the rendered <img>."),
+        "caption": attr.string(doc = "Optional <figcaption> text."),
+        "width": attr.int(doc = "Optional width attribute in pixels."),
     },
 )
 
 def literal_string(value):
+    """Wraps a plain string so expand_template passes it as inline text rather than a target label."""
     return struct(_literal_string = value)
 
 def _unpack_args(args):
@@ -111,16 +145,16 @@ def _pair_args(ctx):
     if len(ctx.attr.arg_names) != len(ctx.attr.arg_deps):
         fail("arg_names and arg_deps must have the same length")
     return [
-        (ctx.attr.arg_names[i], ctx.attr.arg_deps[i][BlogSlotInfo])
+        (ctx.attr.arg_names[i], ctx.attr.arg_deps[i][FragmentInfo])
         for i in range(len(ctx.attr.arg_names))
     ]
 
 def _add_body_args(cmd_args, inputs, named_args):
-    for name, slot in named_args:
-        if slot.body_html:
-            inputs.append(slot.body_html)
-            cmd_args.add("--slot")
-            cmd_args.add("{}={}".format(name, slot.body_html.path))
+    for name, frag in named_args:
+        if frag.body_html:
+            inputs.append(frag.body_html)
+            cmd_args.add("--file")
+            cmd_args.add("{}={}".format(name, frag.body_html.path))
 
 def _markdown_impl(ctx):
     out = ctx.actions.declare_file(ctx.label.name + ".html")
@@ -137,12 +171,12 @@ def _markdown_impl(ctx):
         mnemonic = "RenderMarkdown",
     )
 
-    head_htmls = ctx.attr.src[BlogSlotInfo].head_htmls if BlogSlotInfo in ctx.attr.src else depset()
+    head_htmls = ctx.attr.src[FragmentInfo].head_htmls if FragmentInfo in ctx.attr.src else depset()
     site_files = ctx.attr.src[SiteFilesInfo].files if SiteFilesInfo in ctx.attr.src else depset()
 
     return [
         DefaultInfo(files = depset([out])),
-        BlogSlotInfo(
+        FragmentInfo(
             head_htmls = head_htmls,
             body_html = out,
         ),
@@ -151,8 +185,13 @@ def _markdown_impl(ctx):
 
 markdown = rule(
     implementation = _markdown_impl,
+    doc = "Compiles a Markdown file (raw or expanded from a template) into an HTML fragment.",
     attrs = {
-        "src": attr.label(allow_single_file = [".md"], mandatory = True),
+        "src": attr.label(
+            allow_single_file = [".md"],
+            mandatory = True,
+            doc = "Markdown source file or expanded markdown target.",
+        ),
         "_renderer": attr.label(
             default = "//tools:render_md",
             executable = True,
@@ -199,7 +238,7 @@ def _expand_template_impl(ctx):
             cmd_args.add("head=")
         for h in head_files.to_list():
             inputs.append(h)
-            cmd_args.add("--slot")
+            cmd_args.add("--file")
             cmd_args.add("head=" + h.path)
         outgoing_heads = depset()
     else:
@@ -215,7 +254,7 @@ def _expand_template_impl(ctx):
 
     return [
         DefaultInfo(files = depset([out])),
-        BlogSlotInfo(
+        FragmentInfo(
             head_htmls = outgoing_heads,
             body_html = out,
         ),
@@ -233,7 +272,7 @@ _expand_template = rule(
         "template": attr.label(providers = [TemplateInfo, SiteFilesInfo], mandatory = True),
         "out": attr.string(),
         "arg_names": attr.string_list(),
-        "arg_deps": attr.label_list(providers = [BlogSlotInfo, SiteFilesInfo]),
+        "arg_deps": attr.label_list(providers = [FragmentInfo, SiteFilesInfo]),
         "data": attr.label_list(providers = [SiteFilesInfo]),
         "text": attr.string_dict(),
         "_renderer": attr.label(
@@ -245,6 +284,18 @@ _expand_template = rule(
 )
 
 def expand_template(name, template, args = {}, **kwargs):
+    """Instantiates a `template` target by substituting its `{{param}}` placeholders.
+
+    Transitive `<head>` fragments from `args` propagate upward unless the template
+    declares `head` in `params`, in which case they are consumed automatically.
+
+    Args:
+        name: Target name.
+        template: Label of the `template` rule to instantiate.
+        args: Dict mapping parameter names to a FragmentInfo target, a list of
+            FragmentInfo targets (joined by newlines), or `literal_string(...)`.
+        **kwargs: Forwarded to the underlying rule (e.g. `out`, `data`, `visibility`).
+    """
     arg_names, arg_deps, text_args = _unpack_args(args)
     _expand_template(
         name = name,
@@ -295,7 +346,12 @@ def _blog_site_impl(ctx):
 
 blog_site = rule(
     implementation = _blog_site_impl,
+    doc = "Bundles all transitive SiteFilesInfo outputs into a deployable site directory.",
     attrs = {
-        "deps": attr.label_list(providers = [SiteFilesInfo], mandatory = True),
+        "deps": attr.label_list(
+            providers = [SiteFilesInfo],
+            mandatory = True,
+            doc = "Root targets whose transitive SiteFilesInfo files form the site.",
+        ),
     },
 )

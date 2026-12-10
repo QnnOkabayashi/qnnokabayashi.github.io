@@ -1,11 +1,11 @@
 use std::collections::{HashMap, HashSet};
 use std::{fs, io};
 
-fn is_slot_name(s: &str) -> bool {
+fn is_param_name(s: &str) -> bool {
     !s.is_empty() && s.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'_')
 }
 
-fn next_slot(input: &str) -> Option<(&str, &str, &str, &str)> {
+fn next_param(input: &str) -> Option<(&str, &str, &str, &str)> {
     let mut offset = 0;
     while let Some(rel) = input[offset..].find("{{") {
         let pos = offset + rel;
@@ -13,7 +13,7 @@ fn next_slot(input: &str) -> Option<(&str, &str, &str, &str)> {
             return None;
         };
         let (name, fallback) = inner.split_once('|').unwrap_or((inner, ""));
-        if is_slot_name(name) {
+        if is_param_name(name) {
             return Some((&input[..pos], name, fallback, after_tag));
         }
         offset = pos + 2;
@@ -21,37 +21,37 @@ fn next_slot(input: &str) -> Option<(&str, &str, &str, &str)> {
     None
 }
 
-struct Slots(HashMap<String, String>);
+struct Args(HashMap<String, String>);
 
-impl Slots {
-    fn parse_args(mut args: impl Iterator<Item = String>) -> Self {
-        let mut slots = HashMap::new();
+impl Args {
+    fn parse(mut args: impl Iterator<Item = String>) -> Self {
+        let mut map = HashMap::new();
         while let Some(flag) = args.next() {
             match flag.as_str() {
-                "--slot" => {
-                    let pair = args.next().expect("missing value after --slot");
+                "--file" => {
+                    let pair = args.next().expect("missing value after --file");
                     let (name, path) = pair
                         .split_once('=')
-                        .expect("--slot expects <name>=<path>");
+                        .expect("--file expects <name>=<path>");
                     let content = fs::read_to_string(path)
-                        .unwrap_or_else(|e| panic!("failed to read slot {name} ({path}): {e}"));
-                    Self::append(&mut slots, name, content.trim_end());
+                        .unwrap_or_else(|e| panic!("failed to read param {name} ({path}): {e}"));
+                    Self::append(&mut map, name, content.trim_end());
                 }
                 "--text" => {
                     let pair = args.next().expect("missing value after --text");
                     let (name, value) = pair
                         .split_once('=')
                         .expect("--text expects <name>=<value>");
-                    Self::append(&mut slots, name, value);
+                    Self::append(&mut map, name, value);
                 }
                 other => panic!("unexpected argument: {other}"),
             }
         }
-        Self(slots)
+        Self(map)
     }
 
-    fn append(slots: &mut HashMap<String, String>, name: &str, value: &str) {
-        let entry = slots.entry(name.to_string()).or_default();
+    fn append(map: &mut HashMap<String, String>, name: &str, value: &str) {
+        let entry = map.entry(name.to_string()).or_default();
         if !entry.is_empty() && !value.is_empty() {
             entry.push('\n');
         }
@@ -63,11 +63,11 @@ impl Slots {
         let mut used = HashSet::new();
         let mut rest = input;
 
-        while let Some((before, name, fallback, after_tag)) = next_slot(rest) {
+        while let Some((before, name, fallback, after_tag)) = next_param(rest) {
             let provided = self
                 .0
                 .get(name)
-                .unwrap_or_else(|| panic!("unknown slot `{name}` (not declared in deps)"));
+                .unwrap_or_else(|| panic!("unknown param `{name}` (not declared in deps)"));
             used.insert(name);
             let replacement = if provided.is_empty() {
                 fallback
@@ -91,7 +91,7 @@ impl Slots {
 
         for name in self.0.keys() {
             if !used.contains(name.as_str()) {
-                panic!("unused slot `{name}` (no matching {{{{{name}}}}})");
+                panic!("unused param `{name}` (no matching {{{{{name}}}}})");
             }
         }
 
@@ -103,10 +103,10 @@ fn main() -> io::Result<()> {
     let mut args = std::env::args().skip(1);
     let input_path = args
         .next()
-        .expect("usage: expand_template <input> <output> [--slot name=path | --text name=value ...]");
+        .expect("usage: expand_template <input> <output> [--file name=path | --text name=value ...]");
     let output_path = args.next().expect("missing output path");
-    let slots = Slots::parse_args(args);
+    let parsed = Args::parse(args);
 
     let input = fs::read_to_string(input_path)?;
-    fs::write(output_path, slots.apply(&input))
+    fs::write(output_path, parsed.apply(&input))
 }

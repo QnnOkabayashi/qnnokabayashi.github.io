@@ -25,13 +25,7 @@ template(
 template(
     name = "section",
     src = "section.html",
-    params = ["title", "body"],
-)
-
-template(
-    name = "post_list",
-    src = "post_list.html",
-    params = ["item"],
+    params = ["title", "items"],
 )
 
 template(
