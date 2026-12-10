@@ -26,14 +26,17 @@ def blog_post(
     filename = post_slug + ".html"
     year = date.split(" ")[-1] if date else ""
 
+    page_args = {
+        "body": body,
+        "title": literal_string(title),
+    }
+    if date:
+        page_args["date"] = literal_string(date)
+
     expand_template(
         name = name + "_page_html",
         template = template,
-        args = {
-            "body": body,
-            "title": literal_string(title),
-            "date": literal_string(date),
-        },
+        args = page_args,
     )
     site_file(
         name = name + "_page",
@@ -55,15 +58,18 @@ def blog_post(
         )
         data.append(":" + name + "_redirect")
 
+    item_args = {
+        "slug": literal_string(post_slug),
+        "title": literal_string(title),
+    }
+    if year:
+        item_args["year"] = literal_string(year)
+
     expand_template(
         name = name,
         template = "//site/templates:post_item",
         data = data,
-        args = {
-            "slug": literal_string(post_slug),
-            "title": literal_string(title),
-            "year": literal_string(year),
-        },
+        args = item_args,
         **kwargs
     )
 
@@ -85,7 +91,7 @@ def md_post(name, src, title, date, slug = "", redirect_from = "", args = {}, **
         template(
             name = name + "_md_template",
             src = src,
-            params = list(args.keys()),
+            params = [k + "*" if type(v) == "list" else k for k, v in args.items()],
         )
         expand_template(
             name = name + "_md",
@@ -122,7 +128,7 @@ def post_section(name, title, posts = [], **kwargs):
         template = "//site/templates:section",
         args = {
             "title": literal_string(title),
-            "items": posts if posts else literal_string(""),
+            "items": posts,
         },
         **kwargs
     )

@@ -2,19 +2,19 @@ use std::collections::{HashMap, HashSet};
 use std::{fs, io};
 
 fn is_param_name(s: &str) -> bool {
-    !s.is_empty() && s.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'_')
+    let base = s.strip_suffix(['?', '*', '+']).unwrap_or(s);
+    !base.is_empty() && base.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'_')
 }
 
-fn next_param(input: &str) -> Option<(&str, &str, &str, &str)> {
+fn next_param(input: &str) -> Option<(&str, &str, &str)> {
     let mut offset = 0;
     while let Some(rel) = input[offset..].find("{{") {
         let pos = offset + rel;
-        let Some((inner, after_tag)) = input[pos + 2..].split_once("}}") else {
+        let Some((name, after_tag)) = input[pos + 2..].split_once("}}") else {
             return None;
         };
-        let (name, fallback) = inner.split_once('|').unwrap_or((inner, ""));
         if is_param_name(name) {
-            return Some((&input[..pos], name, fallback, after_tag));
+            return Some((&input[..pos], name, after_tag));
         }
         offset = pos + 2;
     }
@@ -63,17 +63,12 @@ impl Args {
         let mut used = HashSet::new();
         let mut rest = input;
 
-        while let Some((before, name, fallback, after_tag)) = next_param(rest) {
-            let provided = self
+        while let Some((before, name, after_tag)) = next_param(rest) {
+            let replacement = self
                 .0
                 .get(name)
                 .unwrap_or_else(|| panic!("unknown param `{name}` (not declared in deps)"));
             used.insert(name);
-            let replacement = if provided.is_empty() {
-                fallback
-            } else {
-                provided.as_str()
-            };
 
             if replacement.is_empty()
                 && (before.is_empty() || before.ends_with('\n'))

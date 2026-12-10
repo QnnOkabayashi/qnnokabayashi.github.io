@@ -74,7 +74,7 @@ template = rule(
             doc = "Template source file containing {{param}} placeholders.",
         ),
         "params": attr.string_list(
-            doc = "Parameter names required when expanding this template (head is auto-populated if listed).",
+            doc = "Expected param specs: bare (exactly 1), `?` (0 or 1), `*` (0 or more), `+` (1 or more).",
         ),
         "deps": attr.label_list(
             providers = [SiteFilesInfo],
@@ -129,6 +129,15 @@ svg_asset = rule(
     },
 )
 
+def _parse_param(spec):
+    if spec.endswith("?"):
+        return spec[:-1], 0, 1
+    if spec.endswith("*"):
+        return spec[:-1], 0, None
+    if spec.endswith("+"):
+        return spec[:-1], 1, None
+    return spec, 1, 1
+
 def literal_string(value):
     """Wraps a plain string so expand_template passes it as inline text rather than a target label."""
     return struct(_literal_string = value)
@@ -137,15 +146,20 @@ def _unpack_args(args):
     arg_names = []
     arg_deps = []
     text_args = {}
+    empty_args = []
     for arg_name, target in args.items():
         if type(target) == "struct" and hasattr(target, "_literal_string"):
             text_args[arg_name] = target._literal_string
-        else:
-            targets = target if type(target) == "list" else [target]
-            for t in targets:
+        elif type(target) == "list":
+            if not target:
+                empty_args.append(arg_name)
+            for t in target:
                 arg_names.append(arg_name)
                 arg_deps.append(t)
-    return arg_names, arg_deps, text_args
+        else:
+            arg_names.append(arg_name)
+            arg_deps.append(target)
+    return arg_names, arg_deps, text_args, empty_args
 
 def _pair_args(ctx):
     if len(ctx.attr.arg_names) != len(ctx.attr.arg_deps):
@@ -155,12 +169,12 @@ def _pair_args(ctx):
         for i in range(len(ctx.attr.arg_names))
     ]
 
-def _add_body_args(cmd_args, inputs, named_args):
+def _add_body_args(cmd_args, inputs, named_args, specs):
     for name, frag in named_args:
         if frag.body_html:
             inputs.append(frag.body_html)
             cmd_args.add("--file")
-            cmd_args.add("{}={}".format(name, frag.body_html.path))
+            cmd_args.add("{}={}".format(specs[name][0], frag.body_html.path))
 
 def _markdown_impl(ctx):
     out = ctx.actions.declare_file(ctx.label.name + ".html")
@@ -214,16 +228,26 @@ def _expand_template_impl(ctx):
     named_args = _pair_args(ctx)
     all_deps = [ctx.attr.template] + list(ctx.attr.arg_deps) + list(ctx.attr.data)
 
-    provided = {name: True for name, _ in named_args}
+    specs = {}
+    for spec in tmpl.params:
+        name, min_c, max_c = _parse_param(spec)
+        specs[name] = (spec, min_c, max_c)
+
+    counts = {}
+    for name, _ in named_args:
+        counts[name] = counts.get(name, 0) + 1
     for k in ctx.attr.text:
-        provided[k] = True
-    expected = {p: True for p in tmpl.params}
-    if "head" in expected:
-        provided["head"] = True
-    missing = [p for p in expected if p not in provided]
-    unexpected = [p for p in provided if p not in expected]
-    if missing:
-        fail("template {} missing params: {}".format(ctx.attr.template.label, missing))
+        counts[k] = counts.get(k, 0) + 1
+
+    head_files = depset(transitive = [s.head_htmls for _, s in named_args]).to_list()
+    if "head" in specs:
+        counts["head"] = counts.get("head", 0) + len(head_files)
+        outgoing_heads = depset()
+    else:
+        outgoing_heads = depset(head_files)
+
+    provided_names = list(counts.keys()) + list(ctx.attr.empty_args)
+    unexpected = [k for k in provided_names if k not in specs]
     if unexpected:
         fail("template {} unexpected params: {}".format(ctx.attr.template.label, unexpected))
 
@@ -231,24 +255,31 @@ def _expand_template_impl(ctx):
     cmd_args.add(src_file)
     cmd_args.add(out)
     inputs = [src_file]
-    _add_body_args(cmd_args, inputs, named_args)
+    _add_body_args(cmd_args, inputs, named_args, specs)
 
     for k, v in ctx.attr.text.items():
         cmd_args.add("--text")
-        cmd_args.add("{}={}".format(k, _esc_html(v)))
+        cmd_args.add("{}={}".format(specs[k][0], _esc_html(v)))
 
-    head_files = depset(transitive = [s.head_htmls for _, s in named_args])
-    if "head" in expected:
-        if "head" not in ctx.attr.text:
-            cmd_args.add("--text")
-            cmd_args.add("head=")
-        for h in head_files.to_list():
+    if "head" in specs:
+        head_spec = specs["head"][0]
+        for h in head_files:
             inputs.append(h)
             cmd_args.add("--file")
-            cmd_args.add("head=" + h.path)
-        outgoing_heads = depset()
-    else:
-        outgoing_heads = head_files
+            cmd_args.add("{}={}".format(head_spec, h.path))
+
+    for name, (spec, min_c, max_c) in specs.items():
+        n = counts.get(name, 0)
+        if n < min_c or (max_c != None and n > max_c):
+            fail("template {} param `{}` expected {}, got {}".format(
+                ctx.attr.template.label,
+                spec,
+                "{}..{}".format(min_c, max_c if max_c != None else "*"),
+                n,
+            ))
+        if n == 0:
+            cmd_args.add("--text")
+            cmd_args.add(spec + "=")
 
     ctx.actions.run(
         executable = ctx.executable._renderer,
@@ -279,6 +310,7 @@ _expand_template = rule(
         "arg_deps": attr.label_list(providers = [FragmentInfo, SiteFilesInfo]),
         "data": attr.label_list(providers = [SiteFilesInfo]),
         "text": attr.string_dict(),
+        "empty_args": attr.string_list(),
         "_renderer": attr.label(
             default = "//tools:expand_template",
             executable = True,
@@ -300,13 +332,14 @@ def expand_template(name, template, args = {}, **kwargs):
             FragmentInfo targets (joined by newlines), or `literal_string(...)`.
         **kwargs: Forwarded to the underlying rule (e.g. `data`, `visibility`).
     """
-    arg_names, arg_deps, text_args = _unpack_args(args)
+    arg_names, arg_deps, text_args, empty_args = _unpack_args(args)
     _expand_template(
         name = name,
         template = template,
         arg_names = arg_names,
         arg_deps = arg_deps,
         text = text_args,
+        empty_args = empty_args,
         **kwargs
     )
 
