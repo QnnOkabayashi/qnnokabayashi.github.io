@@ -2,6 +2,21 @@ load("//site:blog.bzl", "md_post", "post_section")
 
 package(default_visibility = ["//visibility:public"])
 
+_KANIDM_DATES = [
+    "June 4, 2021",
+    "June 4, 2021",
+    "June 11, 2021",
+    "June 18, 2021",
+    "June 25, 2021",
+    "July 3, 2021",
+    "July 10, 2021",
+    "July 18, 2021",
+    "July 26, 2021",
+    "August 7, 2021",
+    "August 17, 2021",
+    "August 25, 2021",
+]
+
 post_section(
     name = "writing",
     title = "Writing",
@@ -14,7 +29,7 @@ post_section(
     posts = [
         ":diplomat-borrowing",
         ":gsoc-2021",
-    ] + [":kanidm-{}".format(i) for i in reversed(range(12))],
+    ] + [":kanidm-{}".format(i) for i in reversed(range(len(_KANIDM_DATES)))],
 )
 
 md_post(
@@ -42,18 +57,5 @@ md_post(
         date = date,
         redirect_from = "Kanidm-{}".format(i),
     )
-    for i, date in enumerate([
-        "June 4, 2021",
-        "June 4, 2021",
-        "June 11, 2021",
-        "June 18, 2021",
-        "June 25, 2021",
-        "July 3, 2021",
-        "July 10, 2021",
-        "July 18, 2021",
-        "July 26, 2021",
-        "August 7, 2021",
-        "August 17, 2021",
-        "August 25, 2021",
-    ])
+    for i, date in enumerate(_KANIDM_DATES)
 ]

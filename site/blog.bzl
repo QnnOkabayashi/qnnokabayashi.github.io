@@ -1,4 +1,4 @@
-load("//tools:rules.bzl", "expand_template", "literal_string", "markdown", "template")
+load("//tools:rules.bzl", "expand_template", "literal_string", "markdown", "site_file", "template")
 
 def blog_post(
         name,
@@ -27,23 +27,31 @@ def blog_post(
     year = date.split(" ")[-1] if date else ""
 
     expand_template(
-        name = name + "_page",
+        name = name + "_page_html",
         template = template,
-        out = "posts/" + filename,
         args = {
             "body": body,
             "title": literal_string(title),
             "date": literal_string(date),
         },
     )
+    site_file(
+        name = name + "_page",
+        src = ":" + name + "_page_html",
+        dest = "posts/" + filename,
+    )
 
     data = [":" + name + "_page"]
     if redirect_from:
         expand_template(
-            name = name + "_redirect",
+            name = name + "_redirect_html",
             template = "//site/templates:redirect",
-            out = redirect_from + "/index.html",
             args = {"file": literal_string(filename)},
+        )
+        site_file(
+            name = name + "_redirect",
+            src = ":" + name + "_redirect_html",
+            dest = redirect_from + "/index.html",
         )
         data.append(":" + name + "_redirect")
 

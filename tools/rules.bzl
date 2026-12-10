@@ -24,21 +24,27 @@ TemplateInfo = provider(
 def _esc_html(s):
     return s.replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;").replace('"', "&quot;")
 
-def _static_asset_impl(ctx):
+def _site_file_impl(ctx):
     src = ctx.file.src
+    transitive = [ctx.attr.src[SiteFilesInfo].files] if SiteFilesInfo in ctx.attr.src else []
     return [
         DefaultInfo(files = depset([src])),
-        SiteFilesInfo(files = depset([struct(dest = ctx.attr.dest or src.basename, file = src)])),
+        SiteFilesInfo(
+            files = depset(
+                direct = [struct(dest = ctx.attr.dest or src.basename, file = src)],
+                transitive = transitive,
+            ),
+        ),
     ]
 
-static_asset = rule(
-    implementation = _static_asset_impl,
-    doc = "Declares a static file staged into the built site directory.",
+site_file = rule(
+    implementation = _site_file_impl,
+    doc = "Publishes a static or generated file at a destination path in the built site.",
     attrs = {
         "src": attr.label(
             allow_single_file = True,
             mandatory = True,
-            doc = "Source file to stage.",
+            doc = "File or single-output target to publish.",
         ),
         "dest": attr.string(
             doc = "Destination path relative to the site root. Defaults to src's basename.",
@@ -260,7 +266,6 @@ def _expand_template_impl(ctx):
         ),
         SiteFilesInfo(
             files = depset(
-                direct = [struct(dest = ctx.attr.out, file = out)] if ctx.attr.out else [],
                 transitive = [d[SiteFilesInfo].files for d in all_deps],
             ),
         ),
@@ -270,7 +275,6 @@ _expand_template = rule(
     implementation = _expand_template_impl,
     attrs = {
         "template": attr.label(providers = [TemplateInfo, SiteFilesInfo], mandatory = True),
-        "out": attr.string(),
         "arg_names": attr.string_list(),
         "arg_deps": attr.label_list(providers = [FragmentInfo, SiteFilesInfo]),
         "data": attr.label_list(providers = [SiteFilesInfo]),
@@ -294,7 +298,7 @@ def expand_template(name, template, args = {}, **kwargs):
         template: Label of the `template` rule to instantiate.
         args: Dict mapping parameter names to a FragmentInfo target, a list of
             FragmentInfo targets (joined by newlines), or `literal_string(...)`.
-        **kwargs: Forwarded to the underlying rule (e.g. `out`, `data`, `visibility`).
+        **kwargs: Forwarded to the underlying rule (e.g. `data`, `visibility`).
     """
     arg_names, arg_deps, text_args = _unpack_args(args)
     _expand_template(

@@ -1,27 +1,32 @@
-load("//tools:rules.bzl", "blog_site", "expand_template", "static_asset")
+load("//tools:rules.bzl", "blog_site", "expand_template", "site_file")
 
 package(default_visibility = ["//visibility:public"])
 
-static_asset(
+site_file(
     name = "favicon",
     src = "favicon.svg",
 )
 
-static_asset(
+site_file(
     name = "style",
     src = "style.css",
 )
 
 expand_template(
-    name = "index",
+    name = "index_html",
     template = "//site/templates:index",
-    out = "index.html",
     args = {
         "sections": [
             "//posts:writing",
             "//posts:internships",
         ],
     },
+)
+
+site_file(
+    name = "index",
+    src = ":index_html",
+    dest = "index.html",
 )
 
 blog_site(
